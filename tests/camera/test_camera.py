@@ -93,6 +93,27 @@ def test_camera_manual_corners(config):
     cam.close()
 
 
+def test_camera_calibrates_with_3_markers(config):
+    _FakeSource.frame = render(START_OCC, missing=["a8"])
+    cam = Camera(config)
+    cam.start()
+    _wait_for(lambda: cam.get_debug_image())
+    r = cam.calibrate()
+    assert r["ok"] and r["occupancy"] == START_OCC
+    _stable_obs(cam, START_OCC)
+    cam.close()
+
+
+def test_camera_needs_3_markers(config):
+    _FakeSource.frame = render(START_OCC, missing=["a8", "h1"])
+    cam = Camera(config)
+    cam.start()
+    _wait_for(lambda: cam.get_debug_image())
+    r = cam.calibrate()
+    assert r["error"] == "CALIBRATION_FAILED" and "found 2 of the 4" in r["message"]
+    cam.close()
+
+
 def test_camera_calibration_failed(config):
     _FakeSource.frame = render(START_OCC, markers=False)
     cam = Camera(config)

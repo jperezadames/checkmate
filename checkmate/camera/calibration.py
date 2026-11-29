@@ -38,7 +38,9 @@ def _check(calib):
         and all(len(centroids[shade][cls]) == 2 for shade in ("dark", "light") for cls in CLASSES)
         # markers and their levels: both, or neither (manual corners)
         and (markers is None) == (levels is None)
-        and (markers is None or len(markers) == 4 and all(len(m) == 4 and all(len(p) == 2 for p in m) for m in markers))
+        # one per marker id, None for a marker not seen at calibration
+        and (markers is None or len(markers) == 4 and all(
+            m is None or len(m) == 4 and all(len(p) == 2 for p in m) for m in markers))
         and (levels is None or len(levels) == 2)
     )
     if not ok:

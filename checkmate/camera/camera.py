@@ -7,7 +7,7 @@ import cv2
 
 from checkmate.camera import sources
 from checkmate.camera.ai_reader import AiClassifier, DeepSeekReader, annotate
-from checkmate.camera.aruco import board_corners, find_aruco_markers
+from checkmate.camera.aruco import MIN_MARKERS, corners_from_markers, find_markers
 from checkmate.camera.calibration import load_calibration, save_calibration
 from checkmate.camera.motion import MotionDetector, shrink
 from checkmate.camera.vision import analyze_frame, calibrate_from_frame, draw_debug
@@ -118,10 +118,14 @@ class Camera:
             if self.manual_corners is not None:
                 corners, markers = self.manual_corners, None
             else:
-                markers = find_aruco_markers(frame)
-                if markers is None:
-                    return err("CALIBRATION_FAILED", "could not find all 4 ArUco markers (ids 0-3)")
-                corners = board_corners(markers)
+                found = find_markers(frame)
+                if len(found) < MIN_MARKERS:
+                    return err("CALIBRATION_FAILED",
+                               f"found {len(found)} of the 4 ArUco markers (ids 0-3); at least {MIN_MARKERS} are needed")
+                corners, markers = corners_from_markers(found)
+                if corners is None:
+                    return err("CALIBRATION_FAILED",
+                               "the 3 ArUco markers found don't sit just outside 3 corners of the board")
 
             calib = calibrate_from_frame(frame, corners, markers)
             if calib is None:

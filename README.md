@@ -210,7 +210,7 @@ checkmate/
 │   ├── occupancy.py     occupancy_from_fen, START_FEN
 │   ├── move_detection.py  detect_move
 │   ├── vision.py        warp, per-square features, classification, calibration fit
-│   ├── aruco.py         ArUco marker ids, find board corners from the markers
+│   ├── aruco.py         ArUco marker ids, find board corners from 3 or 4 markers
 │   ├── calibration.py   save / load the calibration file
 │   ├── motion.py        per-square motion check behind "stable"
 │   ├── ai_reader.py     classifier "ai": a vision model (DeepSeek) reads the squares
