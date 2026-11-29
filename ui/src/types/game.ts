@@ -2,6 +2,8 @@ export type Color = 'white' | 'black';
 export type PieceChoice = 'q' | 'r' | 'b' | 'n';
 export type Phase = 'idle' | 'calibrating' | 'setup_check' | 'human_turn' | 'engine_thinking' | 'engine_move_pending' | 'promotion_choice' | 'game_over' | 'error';
 export type MoveRating = 'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder';
+/** How the camera tells empty, white and black squares apart: colors, or a vision model. */
+export type Classifier = 'opencv' | 'ai';
 
 export interface MoveDetails {
   move: string;
@@ -54,6 +56,7 @@ export interface GameState {
   termination: string | null;
   message: string;
   devices: Record<'camera' | 'engine' | 'led', 'ok' | 'error'>;
+  classifier: Classifier;
 }
 
 export interface GameConfig { humanColor: Color | 'random'; elo: number }
@@ -72,4 +75,5 @@ export interface ControlInput { type: 'input'; position: number; select: boolean
 export type Command =
   | { type: 'start_game'; human_color: Color | 'random'; elo: number; mode: 'play' | 'practice' }
   | { type: 'hint' | 'resign' | 'cancel' | 'calibrate' | 'retry' }
-  | { type: 'promote'; piece: PieceChoice };
+  | { type: 'promote'; piece: PieceChoice }
+  | { type: 'set_classifier'; classifier: Classifier };

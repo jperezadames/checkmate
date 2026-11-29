@@ -10,12 +10,14 @@ import Modal from '../components/Modal';
 import Button from '../components/Button';
 import NavigationHint from '../components/NavigationHint';
 import { FlipDisplayButton } from '../components/TouchscreenPreview';
-import type { GameState, PieceChoice } from '../types/game';
+import type { Classifier, GameState, PieceChoice } from '../types/game';
 import './GameScreen.css';
 
-type Props = { state: GameState; connected: boolean; onLeave: () => void; onNewGame: () => void; onResign: () => void; onPromote: (piece: PieceChoice) => void; onRetry: () => void; onHint?: () => void; onCalibrate?: () => void; onBoardMove?: (move: string) => void; sample?: boolean };
+/** `onSetClassifier` adds a settings switch for how the camera reads the board (OpenCV colors or
+ *  the AI); it works mid-game, and the switch follows `state.classifier` from the backend. */
+type Props = { state: GameState; connected: boolean; onLeave: () => void; onNewGame: () => void; onResign: () => void; onPromote: (piece: PieceChoice) => void; onRetry: () => void; onHint?: () => void; onCalibrate?: () => void; onSetClassifier?: (classifier: Classifier) => void; onBoardMove?: (move: string) => void; sample?: boolean };
 
-export default function GameScreen({ state, connected, onLeave, onNewGame, onResign, onPromote, onRetry, onHint, onCalibrate, onBoardMove, sample = true }: Props) {
+export default function GameScreen({ state, connected, onLeave, onNewGame, onResign, onPromote, onRetry, onHint, onCalibrate, onSetClassifier, onBoardMove, sample = true }: Props) {
   const [settings, setSettings] = useState(false);
   const [confirm, setConfirm] = useState<'leave' | 'resign' | null>(null);
   const [showEvaluation, setShowEvaluation] = useState(true);
@@ -62,6 +64,7 @@ export default function GameScreen({ state, connected, onLeave, onNewGame, onRes
       <label className="setting-toggle"><span>Evaluation bar</span><input type="checkbox" checked={showEvaluation} onChange={e => setShowEvaluation(e.target.checked)} /></label>
       <label className="setting-toggle"><span>Move feedback</span><input type="checkbox" checked={showFeedback} onChange={e => setShowFeedback(e.target.checked)} /></label>
       <label className="setting-toggle"><span>Flip board</span><input type="checkbox" checked={flipped} onChange={e => setFlipped(e.target.checked)} /></label>
+      {onSetClassifier && <label className="setting-toggle"><span>Read the board with AI</span><input type="checkbox" checked={state.classifier === 'ai'} disabled={!connected} onChange={e => onSetClassifier(e.target.checked ? 'ai' : 'opencv')} /></label>}
       <div className="settings-game-actions"><Button className="danger-action" disabled={!canResign} onClick={() => { setSettings(false); setConfirm('resign'); }}>Resign</Button><Button onClick={() => { setSettings(false); setConfirm('leave'); }}>Leave game</Button></div>
     </Modal>}
     {confirm && <Modal title={confirm === 'resign' ? 'Resign this game?' : 'Leave this game?'} onClose={() => setConfirm(null)}>

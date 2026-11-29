@@ -185,7 +185,7 @@ One file, one section per module. Each module only reads its own section.
 ```
 `camera.backend`: `"picamera2"` for the Raspberry Pi camera module, `"v4l2"` for a USB webcam.
 `camera.calibration_file`: a relative path is relative to the repo root.
-`camera.classifier`: `"opencv"` tells empty, white and black squares apart by their colors; `"ai"` has a vision model read them (2.8). `camera.ai` is only read with `"ai"`; the API key comes from the environment variable `DEEPSEEK_API_KEY`, or else from the git-ignored `.env` file in the repo root, never from this file.
+`camera.classifier`: `"opencv"` tells empty, white and black squares apart by their colors; `"ai"` has a vision model read them (2.8). This is the one the server starts with; `set_classifier` (5.5) switches it while running, until the next restart. `camera.ai` is only read with `"ai"`; the API key comes from the environment variable `DEEPSEEK_API_KEY`, or else from the git-ignored `.env` file in the repo root, never from this file.
 `camera.manual_corners`: `null` to find the board with 4 ArUco markers (`DICT_4X4_50`, ids 0, 1, 2, 3, one just outside each board corner in any order, its sides along the board's edges; print them with `scripts/camera/make_aruco_markers.py`; calibration needs at least 3 of them in view: with all 4 their inner corners are the board corners, with 3 the 4th corner is worked out from where the 3 markers' corners are), or 4 `[x, y]` frame pixels of the board corners, in any order, to use instead of markers. Calibration decides which corner is a1 from the pieces (2.2).
 
 ---
@@ -256,6 +256,8 @@ JPEG of the warped top-down board with the grid and detected colors drawn on. Th
 `Camera.get_frame_image() -> bytes | None`: JPEG of the latest camera frame as it is. `None` before the first frame.
 
 `Camera.get_ai_image(sent=False) -> bytes | None`: JPEG of the picture the vision model gets (2.8), made from the current frame: straightened, edges grayed, squares labelled. `None` before calibration. With `sent=True`, the last picture actually sent with `classifier` `"ai"` (`None` if none). `FakeCamera` returns `None` for both.
+
+`Camera.set_classifier(classifier) -> dict`: switches between `"opencv"` and `"ai"` while running, also in the middle of a game, from the next frame on; `Camera.classifier` is the one in use. Switching to `"ai"` makes the model read the board as it is now before the next stable observation. Returns `{"ok": true, "classifier": "ai"}`; errors: `AI_UNAVAILABLE` (switching to `"ai"` without `DEEPSEEK_API_KEY`), `BAD_REQUEST` (another name). `FakeCamera` only remembers it.
 
 ### 2.5 `detect_move(fen: str, occupancy: str) -> dict` (pure function)
 Works out what move was made, given the **position before the move** and a **stable** occupancy after it. No camera or hardware access, so it can be unit-tested on a laptop.
@@ -563,7 +565,8 @@ Chromium opens `http://127.0.0.1:8000/` in kiosk mode. The server only listens o
 | `GET` | `/api/camera.jpg` | none | `image/jpeg` from `camera.get_debug_image()`, or `404` if no frame | camera-check screen |
 | `GET` | `/api/frame.jpg` | none | `image/jpeg` from `camera.get_frame_image()`, or `404` if no frame | the camera frame as it is |
 | `GET` | `/api/ai.jpg` | `?sent=1` optional | `image/jpeg` from `camera.get_ai_image()` (the current frame as the vision model would get it), with `?sent=1` the last picture sent; `404` before calibration / if none | the picture the vision model gets (2.8) |
-| `GET` | `/api/live` | none | an HTML page | `frame.jpg` and `ai.jpg` side by side, refreshed every 0.5 s (`?ms=` to change), and the last picture sent to the model |
+| `GET` | `/api/live` | none | an HTML page | the camera frame and what the camera reads (`camera.jpg`) as live video over `/api/live/video` (`?fps=`, 1 to 10), and `ai.jpg` plus the last picture sent to the model, refreshed every 0.5 s (`?ms=` to change) |
+| `WS` | `/api/live/video` | `?kind=frame\|board\|ai` (default `frame`; `board` is the `camera.jpg` picture), `?fps=` (1 to 10, default 10) | one binary message per JPEG, as `frame.jpg` / `camera.jpg` / `ai.jpg` would return it; nothing while there is no picture; an unknown `kind` is closed with code 1008 | live video for `/api/live`; at most 10 fps, since the game loop answers picture requests once per step |
 | `GET` | `/api/health` | none | `{"ok": true, "devices": {"camera": "ok", "engine": "ok", "led": "error"}}` | quick device check |
 
 Example with curl:
@@ -618,7 +621,8 @@ curl -X POST http://127.0.0.1:8000/api/command -H 'Content-Type: application/jso
   "result": null,
   "termination": null,
   "message": "Play the computer's move: O-O (e1→g1, rook h1→f1)",
-  "devices": { "camera": "ok", "engine": "ok", "led": "ok" }
+  "devices": { "camera": "ok", "engine": "ok", "led": "ok" },
+  "classifier": "opencv"
 }
 ```
 | Field | Type | Meaning |
@@ -640,6 +644,7 @@ curl -X POST http://127.0.0.1:8000/api/command -H 'Content-Type: application/jso
 | `result`, `termination` | | same as `engine.state()` |
 | `message` | str | one short line to show the user |
 | `devices` | dict | each of `camera`, `engine`, `led` is `"ok"` or `"error"` |
+| `classifier` | `"opencv"` / `"ai"` | how the camera reads the squares now (2.8); changed by `set_classifier` |
 
 ### 5.3.1 Position evaluation and move feedback (both modes)
 
@@ -676,6 +681,8 @@ curl -X POST http://127.0.0.1:8000/api/command -H 'Content-Type: application/jso
 | `game_over` | game ended | `result`, `termination`, move list | `start_game`, `cancel` |
 | `error` | camera or engine failed | `message`, `devices` | `retry`, `calibrate`, `cancel` |
 
+`set_classifier` is also allowed in every phase but `calibrating`, so the board reading can be switched in the middle of a game; the phase doesn't change.
+
 `board_problem` can also be set in `human_turn` and `engine_move_pending` (illegal move or the computer's move played wrong), once the board has stayed that way for 2.5 s: a capture or castling passes through positions that are no move yet. The phase stays the same; the UI shows a warning until it goes back to `null`.
 
 The main instruction follows `phase`, not a UI timer or locally predicted move. Only show “Your turn” in `human_turn`. Keep the confirmed board position visible during `engine_move_pending`; highlight the requested move without moving the on-screen pieces ahead of camera confirmation. Setup, promotion, connection loss, errors, and game-over instructions take priority over ordinary turn text.
@@ -691,6 +698,7 @@ The main instruction follows `phase`, not a UI timer or locally predicted move. 
 | `cancel` | none | abandon the current game → `idle` |
 | `calibrate` | none | run camera calibration → `calibrating` → `idle` |
 | `retry` | none | in `error`: restart the failed device and continue |
+| `set_classifier` | `classifier`: `"opencv"`/`"ai"` | switch how the camera reads the squares (`Camera.set_classifier`, 2.4), also mid-game; a toast says it switched or why not (no `DEEPSEEK_API_KEY`); `state.classifier` follows |
 
 ```json
 { "type": "start_game", "human_color": "white", "elo": 1500, "mode": "practice" }
@@ -700,6 +708,7 @@ The main instruction follows `phase`, not a UI timer or locally predicted move. 
 { "type": "cancel" }
 { "type": "calibrate" }
 { "type": "retry" }
+{ "type": "set_classifier", "classifier": "ai" }
 ```
 
 ### 5.6 Main → UI: `toast` (short notification)

@@ -129,7 +129,7 @@ Start the server (every module real), then open http://127.0.0.1:8000/ in Chromi
 curl -X POST localhost:8000/api/command -H 'Content-Type: application/json' -d '{"type": "calibrate"}'
 ```
 
-It is saved to `calibration.json` and loaded on every later start. Calibrate again whenever the camera or the board moves.
+It is saved to `calibration.json` and loaded on every later start. Calibrate again whenever the camera or the board moves: **Recalibrate camera** on the game setup screen, before a new game.
 
 **Check the devices:**
 
@@ -140,7 +140,7 @@ curl -s localhost:8000/api/frame.jpg -o frame.jpg    # the camera frame as it is
 curl -s localhost:8000/api/ai.jpg -o ai.jpg          # that frame straightened and labelled for a vision model (after calibration)
 ```
 
-Or open http://127.0.0.1:8000/api/live: both pictures side by side, refreshed every 0.5 s.
+Or open http://127.0.0.1:8000/api/live: the camera and what it reads (the straightened board with each square's class) as live video, up to 10 frames a second (`?fps=` to lower it), with the AI pictures below, refreshed every 0.5 s. Watching the second picture while touching a piece shows whether its square changes.
 
 To aim the camera before starting the server, use `.venv/bin/python scripts/camera/preview.py` (c = calibrate, q = quit). Stop the server first: only one program can hold the camera.
 
@@ -158,7 +158,7 @@ By default the camera tells empty, white and black squares apart by their colors
    .venv/bin/python scripts/camera/try_ai_reader.py board.jpg
    ```
    `board.jpg` from `/api/camera.jpg` before calibrating is the raw frame, or use a test board from `scripts/camera/make_test_board.py`.
-3. Set `"classifier": "ai"` in the `camera` section of `config.json` and restart the server. `/api/camera.jpg` then shows the board with the squares as the model read them, and http://127.0.0.1:8000/api/live shows, refreshed every 0.5 s, the camera frame next to the picture the model gets from it, plus the last picture it was actually sent. The page works with `"opencv"` too (after calibrating), so the straightening and the labels can be checked before switching.
+3. Switch to the AI while the server runs, also in the middle of a game: **Read the board with AI** in the game screen's Settings, or the **OpenCV / AI** buttons at the top of http://127.0.0.1:8000/api/live. The model first reads the board as it is now (the game waits a few seconds for it); without a key, a toast says so and nothing changes. This lasts until the server restarts; to start with the AI every time, set `"classifier": "ai"` in the `camera` section of `config.json`. `/api/camera.jpg` then shows the board with the squares as the model read them, and http://127.0.0.1:8000/api/live shows the camera frame as live video, with the picture the model gets from it, refreshed every 0.5 s, plus the last picture it was actually sent. The page works with `"opencv"` too (after calibrating), so the straightening and the labels can be checked before switching.
 
 Each move waits for the model's answer (a few seconds) before the game loop sees it. `camera.ai` holds the model, `thinking` (off), `temperature` (0, and `retry_temperature` for the up to `retries` new tries when an answer is unusable), `timeout_s` per request, `retry_s` between failed reads, and `give_up_s` before the camera reports the problem.
 

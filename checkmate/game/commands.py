@@ -5,17 +5,18 @@ allow them. The server checks both before queueing a command, so /api/command ca
 from checkmate.errors import err
 
 ALLOWED = {
-    "idle": {"start_game", "calibrate"},
+    "idle": {"start_game", "calibrate", "set_classifier"},
     "calibrating": set(),
-    "setup_check": {"cancel"},
-    "human_turn": {"hint", "resign", "cancel"},
-    "engine_thinking": {"resign", "cancel"},
-    "engine_move_pending": {"resign", "cancel"},
-    "promotion_choice": {"promote", "cancel"},
-    "game_over": {"start_game", "cancel"},
-    "error": {"retry", "calibrate", "cancel"},
+    "setup_check": {"cancel", "set_classifier"},
+    "human_turn": {"hint", "resign", "cancel", "set_classifier"},
+    "engine_thinking": {"resign", "cancel", "set_classifier"},
+    "engine_move_pending": {"resign", "cancel", "set_classifier"},
+    "promotion_choice": {"promote", "cancel", "set_classifier"},
+    "game_over": {"start_game", "cancel", "set_classifier"},
+    "error": {"retry", "calibrate", "cancel", "set_classifier"},
 }
-TYPES = {"start_game", "hint", "promote", "resign", "cancel", "calibrate", "retry"}
+TYPES = {"start_game", "hint", "promote", "resign", "cancel", "calibrate", "retry", "set_classifier"}
+CLASSIFIERS = ("opencv", "ai")
 
 
 def check_format(cmd):
@@ -32,6 +33,8 @@ def check_format(cmd):
             return err("BAD_REQUEST", 'mode must be "play" or "practice"')
     if cmd["type"] == "promote" and cmd.get("piece") not in ("q", "r", "b", "n"):
         return err("BAD_REQUEST", 'piece must be "q", "r", "b" or "n"')
+    if cmd["type"] == "set_classifier" and cmd.get("classifier") not in CLASSIFIERS:
+        return err("BAD_REQUEST", 'classifier must be "opencv" or "ai"')
     return None
 
 

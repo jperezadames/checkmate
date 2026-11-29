@@ -54,6 +54,7 @@ export default function PreviewApp() {
         onLeave={() => setScreen('menu')}
         onNewGame={() => setScreen('setup')}
         onRetry={() => chooseScenario('human_turn')}
+        onSetClassifier={classifier => setState(current => ({ ...current, classifier }))}
         onPromote={piece => {
           setState(current => previewPromotion(current, piece));
           setScenario('engine_thinking');

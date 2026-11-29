@@ -40,6 +40,7 @@ export function createGameState(scenario: Scenario, config: PreviewConfig): Game
     board_problem: null, result: null, termination: null,
     message: 'Make your move on the physical board.',
     devices: { camera: 'ok', engine: 'ok', led: 'ok' },
+    classifier: 'opencv',
   };
   if (scenario === 'engine_thinking' || scenario === 'engine_move_pending') {
     state.phase = scenario;

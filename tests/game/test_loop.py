@@ -410,6 +410,61 @@ def test_uncalibrated_camera_then_calibrate():
     assert game.of_type("toast")[-1] == {"type": "toast", "level": "info", "text": "Camera calibrated"}
 
 
+def test_recalibrate_before_a_new_game():
+    """The setup screen's Recalibrate camera button: calibrate again from idle when already calibrated."""
+    camera = FakeCamera()
+    calls = []
+    calibrate = camera.calibrate
+    camera.calibrate = lambda: calls.append(1) or calibrate()
+    game = Game(camera=camera)
+    assert game.state["devices"]["camera"] == "ok"
+
+    state = game.step({"type": "calibrate"})
+    assert calls == [1]
+    assert [s["phase"] for s in game.of_type("state")][-2:] == ["calibrating", "idle"]
+    assert state["devices"]["camera"] == "ok"
+    assert game.of_type("toast")[-1]["text"] == "Camera calibrated"
+    assert game.start_game()["phase"] == "human_turn"  # the fake board is in the starting position
+
+
+def test_failed_recalibration_keeps_idle_and_the_old_calibration():
+    camera = FakeCamera()
+    camera.calibrate = lambda: err("CALIBRATION_FAILED", "only 2 markers found")
+    game = Game(camera=camera)
+
+    state = game.step({"type": "calibrate"})
+    assert state["phase"] == "idle"
+    assert state["devices"]["camera"] == "ok"
+    assert game.of_type("toast")[-1] == {"type": "toast", "level": "error",
+                                         "text": "Calibration failed: only 2 markers found"}
+
+
+def test_switch_the_board_reading_mid_game():
+    game = Game()
+    assert game.state["classifier"] == "opencv"
+    game.start_game()
+    state = game.step({"type": "set_classifier", "classifier": "ai"})
+    assert state["classifier"] == "ai" and state["phase"] == "human_turn"  # the game goes on
+    assert game.of_type("toast")[-1] == {"type": "toast", "level": "info", "text": "Reading the board with the AI"}
+    game.play("e2e4")
+    assert game.step()["moves_san"] == ["e4"]
+
+    state = game.step({"type": "set_classifier", "classifier": "opencv"})
+    assert state["classifier"] == "opencv"
+    assert game.of_type("toast")[-1]["text"] == "Reading the board with OpenCV"
+
+
+def test_failed_switch_keeps_the_board_reading():
+    camera = FakeCamera()
+    camera.set_classifier = lambda name: err("AI_UNAVAILABLE", "DEEPSEEK_API_KEY is not set")
+    game = Game(camera=camera)
+    state = game.step({"type": "set_classifier", "classifier": "ai"})
+    assert state["classifier"] == "opencv" and state["phase"] == "idle"
+    assert game.of_type("toast")[-1] == {
+        "type": "toast", "level": "error",
+        "text": "Can't switch the board reading: DEEPSEEK_API_KEY is not set"}
+
+
 def test_debug_image_request_is_answered_in_the_loop():
     game = Game()
     requests = [DebugImageRequest(kind) for kind in ("board", "frame", "ai", "ai_sent")]

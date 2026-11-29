@@ -210,6 +210,16 @@ class GameLoop:
         else:
             self.toast("error", f"Calibration failed: {res['message']}")
 
+    def _cmd_set_classifier(self, cmd):
+        """Any phase but calibrating, also in the middle of a game: the phase doesn't change.
+        With "ai" the next stable observation waits for the model's first read."""
+        res = self.camera.set_classifier(cmd["classifier"])
+        if res["ok"]:
+            name = "the AI" if cmd["classifier"] == "ai" else "OpenCV"
+            self.toast("info", f"Reading the board with {name}")
+        else:
+            self.toast("error", f"Can't switch the board reading: {res['message']}")
+
     def _cmd_retry(self, cmd):
         if "engine" in self.problems:
             self.engine.close()
@@ -449,6 +459,7 @@ class GameLoop:
                 "engine": "error" if "engine" in self.problems else "ok",
                 "led": "ok" if self.led.is_connected() else "error",
             },
+            "classifier": self.camera.classifier,
         }
 
     def message(self) -> str:

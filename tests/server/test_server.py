@@ -4,6 +4,7 @@ import time
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from checkmate.camera import START_FEN
 from checkmate.config import load_config
@@ -124,10 +125,41 @@ def test_camera_jpg_is_404_without_an_image(client):
         assert client.get(path).status_code == 404
 
 
-def test_live_page_shows_both_pictures(client):
+def test_live_page_shows_video_and_ai_pictures(client):
     res = client.get("/api/live")
     assert res.status_code == 200 and res.headers["content-type"].startswith("text/html")
-    assert '"frame.jpg"' in res.text and '"ai.jpg"' in res.text and "setInterval" in res.text
+    assert '"live/video"' in res.text and 'live("frame")' in res.text and 'live("board")' in res.text
+    assert '"ai.jpg"' in res.text and "__MAX_FPS__" not in res.text
+    assert '"set_classifier"' in res.text and 'data-classifier="ai"' in res.text
+
+
+def test_switch_the_board_reading_over_http(client):
+    assert client.get("/api/state").json()["classifier"] == "opencv"
+    cmd = {"type": "set_classifier", "classifier": "ai"}
+    assert client.post("/api/command", json=cmd).json() == {"ok": True}
+    deadline = time.monotonic() + 5
+    while client.get("/api/state").json()["classifier"] != "ai":
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    bad = client.post("/api/command", json={"type": "set_classifier", "classifier": "magic"})
+    assert bad.status_code == 400 and bad.json()["error"] == "BAD_REQUEST"
+
+
+def test_live_video_sends_each_picture_as_a_binary_message(client):
+    frames = iter([b"jpeg-1", None, b"jpeg-2"])  # None: no picture yet, nothing is sent
+    client.app.state.camera.get_frame_image = lambda: next(frames, b"jpeg-3")
+    client.app.state.camera.get_debug_image = lambda: b"board"
+    with client.websocket_connect("/api/live/video?kind=frame&fps=10") as ws:
+        assert [ws.receive_bytes() for _ in range(3)] == [b"jpeg-1", b"jpeg-2", b"jpeg-3"]
+    with client.websocket_connect("/api/live/video?kind=board") as ws:
+        assert ws.receive_bytes() == b"board"
+
+
+def test_live_video_refuses_an_unknown_kind(client):
+    with client.websocket_connect("/api/live/video?kind=ai_sent") as ws:
+        with pytest.raises(WebSocketDisconnect) as closed:
+            ws.receive_bytes()
+    assert closed.value.code == 1008
 
 
 def test_fake_routes_only_with_fakes():

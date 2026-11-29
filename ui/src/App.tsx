@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Button from './components/Button';
 import ScreenShell from './components/ScreenShell';
 import Toasts from './components/Toasts';
@@ -23,8 +23,14 @@ function LiveApp() {
   const { connected, info, state, toasts, send, fakeCamera, fakeBoard } = useBackend();
   const [screen, setScreen] = useState<'menu' | 'setup'>('menu');
   const [trainingDialog, setTrainingDialog] = useState(false);
-  // Every phase but idle is shown on the game screen, also after a reload in the middle of a game.
-  const game = state && state.phase !== 'idle' ? state : null;
+  // A calibration started from idle (the setup screen's camera button) stays on the setup screen,
+  // so the chosen color and level are kept; one started from a device error stays on the game screen.
+  const phase = state?.phase;
+  const idleBeforeCalibrating = useRef(false);
+  useEffect(() => { if (phase && phase !== 'calibrating') idleBeforeCalibrating.current = phase === 'idle'; }, [phase]);
+  const setupCalibrating = state?.phase === 'calibrating' && idleBeforeCalibrating.current;
+  // Every other phase but idle is shown on the game screen, also after a reload in the middle of a game.
+  const game = state && state.phase !== 'idle' && !setupCalibrating ? state : null;
   const uncalibrated = state?.phase === 'idle' && state.devices.camera === 'error';
   // With the fake camera (§5.7) the moves are clicked on the screen's board instead of made on a real one.
   const engineMove = game?.phase === 'engine_move_pending' ? game.engine_move : null;
@@ -58,6 +64,7 @@ function LiveApp() {
         onRetry={() => send({ type: 'retry' })}
         onHint={() => send({ type: 'hint' })}
         onCalibrate={() => send({ type: 'calibrate' })}
+        onSetClassifier={classifier => send({ type: 'set_classifier', classifier })}
         onBoardMove={boardMoves ? move => fakeBoard({ move }) : undefined}
       />}
       {!game && screen === 'menu' && <ScreenShell><MainMenu onSelectMode={mode => mode === 'play' ? setScreen('setup') : setTrainingDialog(true)} /></ScreenShell>}
@@ -65,8 +72,9 @@ function LiveApp() {
         sample={false}
         eloRange={info ? [info.elo_min, info.elo_max] : undefined}
         disabled={!connected || state?.phase !== 'idle'}
-        notice={!connected ? 'Connecting to the board…' : uncalibrated ? state.message : null}
-        onCalibrate={uncalibrated ? () => send({ type: 'calibrate' }) : undefined}
+        notice={!connected ? 'Connecting to the board…' : uncalibrated || setupCalibrating ? state.message : null}
+        calibrated={!uncalibrated}
+        onCalibrate={() => send({ type: 'calibrate' })}
         onBack={() => setScreen('menu')}
         onStart={config => send({ type: 'start_game', human_color: config.humanColor, elo: config.elo, mode: 'play' })}
       />}

@@ -124,6 +124,15 @@ def parse_answer(text):
     return {"occupancy": occupancy, "obstructed": bool(obstructed)}, None
 
 
+def api_key():
+    """DEEPSEEK_API_KEY from the environment, else from the .env file; None if neither has it."""
+    key = os.environ.get(API_KEY_ENV)
+    if not key and ENV_FILE.exists():
+        from dotenv import dotenv_values  # python-dotenv
+        key = dotenv_values(ENV_FILE).get(API_KEY_ENV)
+    return key or None
+
+
 class DeepSeekReader:
     """One picture in, the 64 squares out, from DeepSeek's vision model (OpenAI-compatible API).
 
@@ -145,10 +154,7 @@ class DeepSeekReader:
 
     def _connect(self):
         if self._client is None:
-            key = os.environ.get(API_KEY_ENV)
-            if not key and ENV_FILE.exists():
-                from dotenv import dotenv_values  # python-dotenv
-                key = dotenv_values(ENV_FILE).get(API_KEY_ENV)
+            key = api_key()
             if not key:
                 raise RuntimeError(f"{API_KEY_ENV} is not set (in the environment or in {ENV_FILE.name})")
             from openai import OpenAI  # only needed with classifier "ai"

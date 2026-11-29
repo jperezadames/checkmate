@@ -14,6 +14,7 @@ class FakeCamera:
         self.stable = True
         self.low_confidence = []
         self.started = False
+        self.classifier = (config or {}).get("classifier", "opencv")
         self._seq = 0
 
     def start(self) -> dict:
@@ -40,6 +41,13 @@ class FakeCamera:
             "occupancy": self.occupancy,
             "low_confidence": list(self.low_confidence),
         }
+
+    def set_classifier(self, classifier) -> dict:
+        """Remembers the choice, so the UI can show it; the fake board is read the same either way."""
+        if classifier not in ("opencv", "ai"):
+            return err("BAD_REQUEST", "classifier must be one of opencv, ai")
+        self.classifier = classifier
+        return {"ok": True, "classifier": classifier}
 
     def get_debug_image(self):
         return None

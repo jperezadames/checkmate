@@ -244,6 +244,40 @@ def test_camera_reads_the_board_with_the_ai(ai_config):
     cam.close()
 
 
+def test_camera_switches_between_opencv_and_ai_while_running(config, monkeypatch, tmp_path):
+    monkeypatch.setattr(camera_module, "DeepSeekReader", _FakeAiReader)
+    _FakeAiReader.calls, _FakeAiReader.error = 0, None
+    # The model "reads" a different board than the picture shows, so its answer is recognizable.
+    after = occupancy_from_fen(AFTER_E4)
+    _FakeAiReader.occupancy = after
+    cam = Camera(config)
+    cam.start()
+    _wait_for(lambda: cam.get_debug_image())
+    assert cam.calibrate()["ok"]
+    _stable_obs(cam, START_OCC)
+
+    # No API key: refused, and the colors keep reading the board.
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.setattr("checkmate.camera.ai_reader.ENV_FILE", tmp_path / "missing.env")
+    assert cam.set_classifier("ai")["error"] == "AI_UNAVAILABLE"
+    assert cam.classifier == "opencv" and _FakeAiReader.calls == 0
+    assert cam.set_classifier("magic")["error"] == "BAD_REQUEST"
+
+    # With a key: the model reads the still board at once, without waiting for motion.
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
+    assert cam.set_classifier("ai") == {"ok": True, "classifier": "ai"}
+    _stable_obs(cam, after)
+    assert _FakeAiReader.calls == 1 and cam.get_ai_image(sent=True) is not None
+
+    # And back: the colors again, nothing more is sent.
+    assert cam.set_classifier("opencv") == {"ok": True, "classifier": "opencv"}
+    _stable_obs(cam, START_OCC)
+    assert cam.get_ai_image(sent=True) is None
+    time.sleep(0.3)
+    assert _FakeAiReader.calls == 1
+    cam.close()
+
+
 def test_camera_says_so_when_the_ai_cant_be_reached(ai_config):
     _FakeAiReader.error = "no route to api.deepseek.com"
     cam = Camera(ai_config)

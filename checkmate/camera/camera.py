@@ -6,7 +6,7 @@ import time
 import cv2
 
 from checkmate.camera import sources
-from checkmate.camera.ai_reader import AiClassifier, DeepSeekReader, annotate
+from checkmate.camera.ai_reader import API_KEY_ENV, AiClassifier, DeepSeekReader, annotate, api_key
 from checkmate.camera.aruco import MIN_MARKERS, corners_from_markers, find_markers
 from checkmate.camera.calibration import load_calibration, save_calibration
 from checkmate.camera.motion import MotionDetector, shrink
@@ -47,10 +47,8 @@ class Camera:
         self.classifier = config.get("classifier", "opencv")
         if self.classifier not in CLASSIFIERS:
             raise ValueError(f"camera.classifier must be one of {CLASSIFIERS}, got {self.classifier!r}")
-        ai = config.get("ai") or {}
-        self._ai = AiClassifier(DeepSeekReader(ai), retry_s=float(ai.get("retry_s", 2.0)),
-                                give_up_s=float(ai.get("give_up_s", 15.0))) \
-            if self.classifier == "ai" else None
+        self._ai_config = config.get("ai") or {}
+        self._ai = self._make_ai() if self.classifier == "ai" else None
 
         self._lock = threading.Lock()
         self._motion = MotionDetector(float(config.get("stable_time_s", 0.5)))
@@ -63,6 +61,11 @@ class Camera:
         self._warped = None
         self._obs = None
         self._seq = 0
+
+    def _make_ai(self):
+        ai = self._ai_config
+        return AiClassifier(DeepSeekReader(ai), retry_s=float(ai.get("retry_s", 2.0)),
+                            give_up_s=float(ai.get("give_up_s", 15.0)))
 
     # -- lifecycle --------------------------------------------------------
 
@@ -147,6 +150,26 @@ class Camera:
             }
         except Exception as e:
             return err("CALIBRATION_FAILED", str(e))
+
+    # -- classifier -------------------------------------------------------
+
+    def set_classifier(self, classifier) -> dict:
+        """Switch between "opencv" and "ai" while running, also in the middle of a game; it
+        applies from the next frame. Switching to "ai" needs the API key, and the model first
+        reads the board as it is now: until then `stable` is false and the game loop waits."""
+        if classifier not in CLASSIFIERS:
+            return err("BAD_REQUEST", f"classifier must be one of {', '.join(CLASSIFIERS)}")
+        if classifier == "ai" and self.classifier != "ai" and api_key() is None:
+            return err("AI_UNAVAILABLE", f"{API_KEY_ENV} is not set (in the environment or in .env)")
+        replaced = None
+        with self._lock:  # the camera thread uses self._ai under the lock, once per frame
+            if classifier != self.classifier:
+                replaced = self._ai
+                self._ai = self._make_ai() if classifier == "ai" else None
+                self.classifier = classifier
+        if replaced is not None:
+            replaced.close()  # a read still in flight is dropped
+        return {"ok": True, "classifier": classifier}
 
     # -- background thread ------------------------------------------------
 
