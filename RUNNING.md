@@ -115,7 +115,7 @@ Once:
 1. Follow [`pi-setup.txt`](pi-setup.txt) to install Stockfish, set up the venv, and flash the Pico and wire the Grove angle sensor (A0), Select (D20), and matrix data (D16).
 2. Connect the Pico to the Pi by USB. Use the shield at 3.3 V for the controls and the external 5 V supply for the matrix, with shared ground and the data level shifter described in [`pi-setup.txt`](pi-setup.txt).
 3. Build the UI on a laptop (`cd ui && npm run build`) and copy `ui/dist/` to the Pi. Node.js isn't needed on the Pi.
-4. Print the calibration markers (`.venv/bin/python scripts/camera/make_aruco_markers.py`) and place one just outside each corner of the board, in any order. Calibrate with white on the side the white player sits: the pieces decide where a1 is. Or set `camera.manual_corners` in `config.json` instead.
+4. Print the calibration markers (`.venv/bin/python scripts/camera/make_aruco_markers.py`) and place one just outside each corner of the board, in any order, with its sides along the board's edges. At least 3 must be in view to calibrate (4 is best; with 3 the 4th corner is worked out from them). Calibrate with white on the side the white player sits: the pieces decide where a1 is. Or set `camera.manual_corners` in `config.json` instead.
 
 Start the server (every module real), then open http://127.0.0.1:8000/ in Chromium in kiosk mode (`chromium --kiosk http://127.0.0.1:8000/`; on Bookworm the command is `chromium-browser`):
 
@@ -170,7 +170,7 @@ Each move waits for the model's answer (a few seconds) before the game loop sees
 | phase `error`, "Engine problem: could not start Stockfish at ..." | Stockfish isn't installed, or is at another path | install it; on a laptop use `CHECKMATE_CONFIG` (above); then Retry |
 | phase `error`, "Camera problem: ..." | camera unplugged, or no frames for a few seconds | check the cable, then Retry; Calibrate if it moved |
 | start screen: "The camera isn't calibrated" | no `calibration.json` yet | calibrate (above) |
-| squares misread after calibrating: empty squares as `W` or `B` on `/api/camera.jpg` | a calibration made in another place or light (a failed calibration keeps the old one), or one small part of the board lit differently (a shadow, glare); the whole picture getting brighter or darker is corrected by the markers | keep the 4 markers in view; remove `calibration.json`, restart and calibrate again |
+| squares misread after calibrating: empty squares as `W` or `B` on `/api/camera.jpg` | a calibration made in another place or light (a failed calibration keeps the old one), or one small part of the board lit differently (a shadow, glare); the whole picture getting brighter or darker is corrected by the markers | keep the markers in view; remove `calibration.json`, restart and calibrate again |
 | `devices.led` is `"error"`, the game goes on | Pico USB disconnected, serial permission missing, firmware outdated, or matrix unpowered | check the Pico USB cable, `dialout` group, `led.port`, firmware, and matrix power. It reconnects by itself within about 2 s; until then the UI shows the computer's moves |
 | the setup check never ends | the board isn't in the starting position (`board_problem.squares` says where); with the fake camera, the last game's position | fix those squares; with the fake camera, send the start FEN to `/api/fake/board` |
 | `/` returns 404 | no `ui/dist/` | build the UI, or use the API directly |
