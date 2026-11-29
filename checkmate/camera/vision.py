@@ -146,8 +146,8 @@ def _corner_orders(corners):
 def calibrate_from_frame(frame, corners_px, markers_px=None):
     """Fit a calibration from one frame of the board in the starting position.
 
-    `markers_px` (from find_aruco_markers(), None with manual corners) is kept with their black
-    and white lightness now, for match_lighting() on later frames.
+    `markers_px` (in ARUCO_IDS order, None for a marker not seen; None altogether with manual
+    corners) is kept with their black and white lightness now, for match_lighting() on later frames.
 
     `corners_px` may come in any order. Tries the 8 ways they can map to a1, h1, h8, a8 going
     around the board. Among those that pass
@@ -176,7 +176,8 @@ def calibrate_from_frame(frame, corners_px, markers_px=None):
         "corners_px": [[round(x, 1), round(y, 1)] for x, y in order],
         "frame_size": [w, h],
         "centroids": centroids,
-        "markers_px": [[[round(x, 1), round(y, 1)] for x, y in m] for m in markers_px] if levels else None,
+        "markers_px": [None if m is None else [[round(x, 1), round(y, 1)] for x, y in m] for m in markers_px]
+                      if levels else None,
         "levels": [round(levels[0], 1), round(levels[1], 1)] if levels else None,
         "occupancy": occupancy,
         "low_confidence": low_confidence,

@@ -3,9 +3,9 @@
 Needs DEEPSEEK_API_KEY. Each run is one paid request (a retry or two if the answer is unusable).
 
 The board's corners come from the calibration file if it matches the photo's size (a photo
-from the same camera that was calibrated), else from the 4 ArUco markers in the photo: then the
-pieces must be in the starting position to tell where a1 is, or the markers must be in their
-standard corners (0 at a1, 1 at h1, 2 at h8, 3 at a8).
+from the same camera that was calibrated), else from the ArUco markers in the photo (at least 3
+of the 4): then the pieces must be in the starting position to tell where a1 is, else a1 is
+taken to be the first corner found, which may be any corner.
 
 Usage: python scripts/camera/try_ai_reader.py PHOTO [CALIBRATION_FILE]
        writes PHOTO_ai.jpg next to the photo: the picture the model was sent
@@ -22,7 +22,7 @@ import cv2
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from checkmate.camera.ai_reader import DeepSeekReader, annotate  # noqa: E402
-from checkmate.camera.aruco import board_corners, find_aruco_markers  # noqa: E402
+from checkmate.camera.aruco import corners_from_markers, find_markers  # noqa: E402
 from checkmate.camera.vision import calibrate_from_frame  # noqa: E402
 from checkmate.config import DEFAULT_PATH, REPO_ROOT, load_config  # noqa: E402
 
@@ -33,13 +33,15 @@ def board_corners_in(photo, calibration_file):
         calib = json.loads(calibration_file.read_text())
         if calib.get("frame_size") == [w, h]:
             return calib["corners_px"], f"from {calibration_file.name}"
-    markers = find_aruco_markers(photo)
-    if markers is None:
-        sys.exit("no calibration file for this photo size, and the 4 ArUco markers aren't all visible")
-    calib = calibrate_from_frame(photo, board_corners(markers), markers)
+    found = find_markers(photo)
+    corners, markers = corners_from_markers(found)
+    if corners is None:
+        sys.exit(f"no calibration file for this photo size, and {len(found)} of the 4 ArUco markers "
+                 "found (at least 3 needed, just outside the board's corners)")
+    calib = calibrate_from_frame(photo, corners, markers)
     if calib is not None:
-        return calib["corners_px"], "from the markers; a1 from the starting position"
-    return board_corners(markers), "from the markers in their standard corners (not a starting position)"
+        return calib["corners_px"], f"from {len(found)} markers; a1 from the starting position"
+    return corners, f"from {len(found)} markers (not a starting position: a1 may be any corner)"
 
 
 def main():

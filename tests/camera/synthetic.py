@@ -35,8 +35,9 @@ def expected_corners():
     return cv2.perspectiveTransform(pts, _canvas_to_frame_matrix()).reshape(4, 2).tolist()
 
 
-def render(occupancy, markers=True, hand=False, light=1.0, glare=0):
+def render(occupancy, markers=True, hand=False, light=1.0, glare=0, missing=()):
     """Camera frame of the board. `hand` adds a hand-sized blob over e2-e3 (about 1.5 squares).
+    `missing` lists board corners ("a1", ...) left without their marker.
 
     `light` scales the brightness of everything on the board (a dimmer room), `glare` adds to it
     (a washed-out picture).
@@ -63,6 +64,8 @@ def render(occupancy, markers=True, hand=False, light=1.0, glare=0):
         # a1 bottom-left, h1 bottom-right, h8 top-right, a8 top-left
         positions = {"a1": (lo, hi), "h1": (hi, hi), "h8": (hi, lo), "a8": (lo, lo)}
         for corner, marker_id in ARUCO_IDS.items():
+            if corner in missing:
+                continue
             x, y = positions[corner]
             img = marker_image(marker_id, MARKER)
             canvas[y:y + MARKER, x:x + MARKER] = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)

@@ -19,6 +19,17 @@ def test_round_trip(tmp_path, with_markers):
     assert load_calibration(path) == saved
 
 
+def test_round_trip_with_a_marker_not_seen(tmp_path):
+    frame = render(START_OCC)
+    markers = find_aruco_markers(frame)
+    markers[2] = None
+    calib = calibrate_from_frame(frame, expected_corners(), markers)
+    path = tmp_path / "c.json"
+    saved = save_calibration(path, calib)
+    assert saved["markers_px"][2] is None and saved["levels"] is not None
+    assert load_calibration(path) == saved
+
+
 @pytest.mark.parametrize("content", [
     "{not json",
     "[]",

@@ -8,7 +8,8 @@ import numpy as np
 import pytest
 
 from checkmate.camera import START_FEN, detect_move, occupancy_from_fen
-from checkmate.camera.aruco import board_corners, find_aruco_corners, find_aruco_markers, marker_levels
+from checkmate.camera.aruco import (ARUCO_IDS, board_corners, board_corners_from_three, corners_from_markers,
+                                   find_aruco_corners, find_aruco_markers, find_markers, marker_levels)
 from checkmate.camera.vision import analyze_frame, calibrate_from_frame, square_rect
 from tests.camera import synthetic
 from tests.camera.synthetic import AFTER_E4, SKIN, START_OCC, expected_corners, render
@@ -112,6 +113,73 @@ def test_marker_levels_skip_covered_markers():
     for marker in markers:
         _cover(all_covered, marker)
     assert marker_levels(all_covered, markers) is None
+
+
+CORNERS = ["a1", "h1", "h8", "a8"]
+
+
+@pytest.mark.parametrize("missing", CORNERS)
+def test_board_corners_from_three_markers(missing):
+    found = find_markers(render(START_OCC, missing=[missing]))
+    assert len(found) == 3
+    # whatever order the 3 markers come in
+    for quads in itertools.permutations(found.values()):
+        corners = board_corners_from_three(list(quads))
+        assert _close(sorted(corners), sorted(expected_corners()), tol=2.5)
+
+
+@pytest.mark.parametrize("missing", CORNERS)
+def test_board_corners_from_three_markers_seen_steeply(monkeypatch, missing):
+    # The near side of the board looks longer than its diagonal: the markers farthest apart in the
+    # picture aren't the diagonal ones.
+    monkeypatch.setattr(synthetic, "CANVAS_IN_FRAME", np.float32([[400, 20], [880, 20], [1250, 700], [30, 700]]))
+    found = find_markers(render(START_OCC, missing=[missing]))
+    assert len(found) == 3
+    corners = board_corners_from_three(list(found.values()))
+    assert _close(sorted(corners), sorted(expected_corners()), tol=4.0)
+
+
+def test_three_markers_out_of_place_are_refused():
+    found = find_markers(render(START_OCC, missing=["a1"]))
+    quads = [np.array(q) for q in found.values()]
+    quads[0] = quads[0] + [150, 60]   # one marker moved off its corner
+    assert board_corners_from_three([q.tolist() for q in quads]) is None
+
+
+def test_corners_from_markers_uses_the_inner_corners_when_all_4_are_seen():
+    found = find_markers(render(START_OCC))
+    corners, markers = corners_from_markers(found)
+    assert corners == board_corners(find_aruco_markers(render(START_OCC)))
+    assert len(markers) == 4 and all(m is not None for m in markers)
+
+
+def test_corners_from_markers_needs_3():
+    found = find_markers(render(START_OCC, missing=["a1", "h8"]))
+    assert len(found) == 2
+    assert corners_from_markers(found) == (None, None)
+
+
+@pytest.mark.parametrize("missing", CORNERS)
+def test_calibrate_with_3_markers(missing):
+    frame = render(START_OCC, missing=[missing])
+    corners, markers = corners_from_markers(find_markers(frame))
+    calib = calibrate_from_frame(frame, corners, markers)
+    assert calib["occupancy"] == START_OCC
+    assert _close(calib["corners_px"], expected_corners(), tol=2.5)
+    gone = ARUCO_IDS[missing]
+    assert calib["markers_px"][gone] is None and calib["levels"] is not None
+    # the 3 markers still correct the light
+    _, occ, _ = analyze_frame(render(occupancy_from_fen(AFTER_E4), light=0.6, missing=[missing]), calib)
+    assert occ == occupancy_from_fen(AFTER_E4)
+
+
+@pytest.mark.parametrize("ids", list(itertools.permutations(range(4)))[::5])
+def test_3_markers_in_any_corner(monkeypatch, ids):
+    monkeypatch.setattr(synthetic, "ARUCO_IDS", dict(zip(CORNERS, ids)))
+    frame = render(START_OCC, missing=["h1"])
+    calib = calibrate_from_frame(frame, *corners_from_markers(find_markers(frame)))
+    assert calib["occupancy"] == START_OCC
+    assert _close(calib["corners_px"], expected_corners(), tol=2.5)
 
 
 def test_calibration_keeps_the_markers():
