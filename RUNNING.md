@@ -3,9 +3,21 @@
 How to start the system, on a laptop without the hardware or on the Raspberry Pi, and how to play and check it from a terminal.
 Installing: [README](README.md#development-setup). Setting up the Pi: [`pi-setup.txt`](pi-setup.txt). The API: [`contracts/interfaces.md`](contracts/interfaces.md) section 5.
 
+## Quick start
+
+From the repository root:
+
+```bash
+./start.sh                  # the server; open http://127.0.0.1:8000/ yourself
+./start.sh --kiosk          # the server, then the game screen full screen (on the Pi, also over SSH)
+./start.sh --mock --kiosk   # a fake camera: make the moves by clicking the screen's board
+```
+
+It uses `config.local.json` when there is one, and `CHECKMATE_FAKE` works as below (`CHECKMATE_FAKE=all ./start.sh --kiosk` on a laptop). Ctrl+C stops the server and closes the kiosk.
+
 ## What runs
 
-One process, started from the repository root:
+One process, started from the repository root (`start.sh` runs this):
 
 ```bash
 .venv/bin/uvicorn checkmate.server:app --host 127.0.0.1 --port 8000
@@ -117,11 +129,13 @@ Once:
 3. Build the UI on a laptop (`cd ui && npm run build`) and copy `ui/dist/` to the Pi. Node.js isn't needed on the Pi.
 4. Print the calibration markers (`.venv/bin/python scripts/camera/make_aruco_markers.py`) and place one just outside each corner of the board, in any order, with its sides along the board's edges. At least 3 must be in view to calibrate (4 is best; with 3 the 4th corner is worked out from them). Calibrate with white on the side the white player sits: the pieces decide where a1 is. Or set `camera.manual_corners` in `config.json` instead.
 
-Start the server (every module real), then open http://127.0.0.1:8000/ in Chromium in kiosk mode (`chromium --kiosk http://127.0.0.1:8000/`; on Bookworm the command is `chromium-browser`):
+Start the server (every module real) and the game screen in Chromium kiosk mode, on the Pi or over SSH:
 
 ```bash
-.venv/bin/uvicorn checkmate.server:app --host 127.0.0.1 --port 8000
+./start.sh --kiosk
 ```
+
+Or by hand: `.venv/bin/uvicorn checkmate.server:app --host 127.0.0.1 --port 8000`, then `chromium --kiosk http://127.0.0.1:8000/` (on Bookworm the command is `chromium-browser`; over SSH, put `WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR=/run/user/1000` in front). Alt+F4 closes the kiosk.
 
 **First run: calibrate the camera.** Without `calibration.json`, the start screen says the camera isn't calibrated and `devices.camera` is `"error"`. Put the pieces in the starting position, then press Calibrate in the UI, or:
 
