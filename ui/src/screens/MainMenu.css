@@ -15,11 +15,3 @@
 .mode-button:disabled .mode-title, .mode-button:disabled .mode-icon { color: var(--subtle); }
 .mode-button:disabled .mode-description { color: var(--subtle); }
 .mode-badge { border: 1px solid var(--line); padding: 6px 9px; border-radius: 6px; color: var(--secondary); font-size: 11px; white-space: nowrap; }
-@media (max-width: 600px) {
-  .menu-heading { flex-direction: column; gap: 6px; }
-  .mode-button { padding: 12px; gap: 12px; }
-  .mode-icon { width: 36px; height: 40px; }
-  .mode-description { font-size: 12px; }
-  .mode-title { font-size: 19px; }
-  .mode-badge { white-space: normal; max-width: 64px; text-align: center; }
-}

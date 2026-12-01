@@ -1,5 +1,5 @@
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 320px; background: var(--page); color: var(--text); }
+body { margin: 0; background: var(--page); color: var(--text); }
 button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 button:enabled { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
@@ -23,14 +23,16 @@ button, a { -webkit-user-select: none; user-select: none; }
 .button:enabled:active { transform: translateY(1px); }
 .icon-button { min-height: 44px; min-width: 44px; border: 1px solid var(--line); border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; padding: 8px; background: var(--surface); }
 .icon-button:hover { background: var(--surface-hover); }
-.preview-workspace { min-height: 100dvh; padding: 36px 24px; display: flex; flex-direction: column; justify-content: center; align-items: center; }
-.preview-toolbar { width: min(100%, 800px); display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 18px; }
+.preview-workspace { height: 100dvh; padding: 36px 24px; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+.preview-toolbar { width: min(100%, 800px); flex-shrink: 0; display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 18px; }
 .preview-title { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
 .preview-description { margin: 0; color: var(--subtle); font-size: 12px; }
 .preview-size { font-size: 11px; letter-spacing: 1px; color: var(--subtle); margin-left: 12px; }
-.preview-frame { position: relative; width: 800px; height: 480px; flex-shrink: 0; border-radius: 20px; overflow: hidden; box-shadow: 0 0 0 1px var(--line), 0 24px 80px #0005; }
-.preview-caption { color: var(--subtle); font-size: 12px; text-align: center; margin: 20px 0 0; }
-.app-viewport { position: relative; height: max(480px, 100dvh); }
+.preview-frame { position: relative; width: min(100%, 800px); height: 480px; min-height: 0; flex-shrink: 1; background: var(--page); border-radius: 20px; overflow: hidden; box-shadow: 0 0 0 1px var(--line), 0 24px 80px #0005; }
+.preview-caption { flex-shrink: 0; color: var(--subtle); font-size: 12px; text-align: center; margin: 20px 0 0; }
+.app-viewport { position: relative; width: 100%; height: 100dvh; overflow: hidden; }
+/* Keep the physical display's 5:3 layout at every browser size and zoom level. */
+.display-surface { position: absolute; left: 50%; top: 50%; width: 800px; height: 480px; transform-origin: center; background: var(--screen); }
 [data-display-flipped] .directional-navigation, [data-display-flipped] .game-dialog { transform: rotate(180deg); }
 .display-flip-button[aria-pressed=true] { border-color: var(--green); color: var(--green); }
 .toasts { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 10; width: max-content; max-width: calc(100% - 32px); display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
@@ -51,16 +53,9 @@ button, a { -webkit-user-select: none; user-select: none; }
 .mode-dialog .button { margin-top: 8px; width: 100%; }
 @media (max-width: 847px) {
   .preview-workspace { padding: 20px 16px; }
-  .preview-frame { width: 100%; max-width: 800px; height: auto; min-height: 480px; }
   .preview-size { display: none; }
 }
-@media (max-width: 700px) {
-  .app-viewport { height: auto; min-height: 100dvh; }
-  .app-viewport .directional-navigation { height: auto; min-height: 100dvh; }
-}
 @media (max-width: 520px) {
-  .screen-shell { padding: 24px 20px; }
-  .header-label { display: none; }
   .preview-toolbar { align-items: flex-start; }
   .preview-toolbar .button { padding: 8px 12px; font-size: 12px; }
 }

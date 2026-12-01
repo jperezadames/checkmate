@@ -23,7 +23,9 @@ CHECKMATE_FAKE=all .venv/bin/uvicorn checkmate.server:app
 - `?mock=1` shows the sample data instead, with the **Preview state** picker; no backend needed.
 - `?backend=<host>:<port>` connects to another backend, e.g. the Pi's (its server must listen on `0.0.0.0` then).
 
-The development view includes an 800×480 frame when the browser is at least 848 CSS pixels wide. Smaller windows reflow for usability rather than pretending to be an exact-size preview. Use 100% browser zoom to inspect the intended CSS dimensions; physical size varies by laptop display.
+Every screen uses an 800×480 canvas (5:3). The entire canvas scales down together to fit the available browser width and height, including when browser chrome or zoom reduces that space. It stays centered, without stretching or switching to a taller layout. At an 800×480 viewport it renders at its native size.
+
+The development view includes the preview toolbar and frame when the browser is at least 848×640 CSS pixels. Smaller windows automatically show just the display. `?preview=1` explicitly keeps the preview tools; its frame also scales to fit the remaining space.
 
 Click **Fill window** to hide the preview frame; reload to restore it. To check the actual kiosk layout, open http://localhost:5173/?preview=0 and set the browser's responsive viewport to 800×480. `?preview=1` explicitly enables the frame, including in a production preview.
 

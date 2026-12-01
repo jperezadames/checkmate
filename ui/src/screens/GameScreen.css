@@ -116,26 +116,11 @@
 .game-setup footer { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-top: auto; }
 .game-setup footer p { color: var(--subtle); font-size: 12px; line-height: 1.5; max-width: 270px; }
 .setup-actions { display: flex; gap: 10px; flex-shrink: 0; }
-.preview-controls { width: min(100%, 800px); display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.preview-controls { width: min(100%, 800px); flex-shrink: 0; display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
 .preview-controls label { font-size: 12px; color: var(--secondary); }
 .preview-controls select { font: inherit; font-size: 13px; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px; min-height: 44px; }
 .preview-controls span { font-size: 11px; color: var(--subtle); }
-@media (min-width: 848px) { .preview-frame .game-screen { height: 480px; } }
 @media (max-width: 700px) {
-  .game-screen { padding: 14px 16px; height: auto; }
-  .game-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  .board-column { max-width: 382px; width: 100%; margin: 0 auto; }
-  .game-sidebar { overflow: visible; }
-  .game-mode-name { display: none; }
-  .game-heading, .game-header-actions { gap: 8px; }
-  .game-wordmark { font-size: 18px; }
-  .game-footnote { margin: 5px 0; }
-  .game-setup { height: auto; padding: 20px; }
-  .game-setup footer { flex-direction: column; align-items: stretch; gap: 6px; }
-  .game-setup footer p { max-width: none; }
-  .color-options, .difficulty-options { gap: 6px; }
-  .difficulty-options { flex-wrap: wrap; }
-  .difficulty-options button { min-width: 70px; }
   .preview-controls { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) { .thinking-spinner { animation: none; } }
@@ -151,8 +136,5 @@
 .setup-wizard .difficulty-options strong { font-size: 26px; font-weight: 500; }
 .setup-notice { color: var(--secondary); font-size: 12px; line-height: 1.5; }
 .setup-wizard footer { gap: 12px; }
+.setup-wizard footer .navigation-hint { white-space: normal; }
 .setup-wizard .setup-actions { flex-wrap: wrap; justify-content: flex-end; }
-@media (max-width: 700px) {
-  .setup-wizard .color-options button, .setup-wizard .difficulty-options button { min-height: 110px; }
-  .setup-wizard .setup-actions { justify-content: flex-start; }
-}
