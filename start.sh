@@ -76,9 +76,12 @@ if [ "$KIOSK_WANTED" = 1 ]; then
       if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${DISPLAY:-}" ]; then
         export WAYLAND_DISPLAY=wayland-0
       fi
-      echo "Opening the game screen in kiosk mode (Alt+F4 closes it) ..."
-      "$CHROMIUM" --kiosk --user-data-dir=/tmp/checkmate-kiosk --noerrdialogs --disable-infobars \
-        --password-store=basic "$URL" >/dev/null 2>&1 &
+      # The Pi's desktop (labwc) is Wayland; Chromium looks for X11 unless told, and exits.
+      OZONE=""
+      [ -n "${WAYLAND_DISPLAY:-}" ] && OZONE="--ozone-platform=wayland"
+      echo "Opening the game screen in kiosk mode (Alt+F4 closes it; its log: /tmp/checkmate-kiosk.log) ..."
+      "$CHROMIUM" $OZONE --kiosk --user-data-dir=/tmp/checkmate-kiosk --noerrdialogs --disable-infobars \
+        --password-store=basic "$URL" >/tmp/checkmate-kiosk.log 2>&1 &
       KIOSK=$!
     fi
   fi
