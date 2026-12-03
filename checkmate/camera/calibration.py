@@ -7,6 +7,25 @@ from checkmate.camera.vision import CLASSES
 SAVED_KEYS = ("corners_px", "frame_size", "centroids", "markers_px", "levels")
 
 
+def mirror_calibration(calib):
+    """Reflect frame coordinates horizontally, preserving square and marker identities.
+
+    Calibration files stay in native sensor coordinates. Applying this on load and save
+    lets the capture flip change without invalidating existing calibration files.
+    Reflection is its own inverse; the input dict is never changed.
+    """
+    width = calib["frame_size"][0]
+
+    def points(values):
+        return [[width - 1 - x, y] for x, y in values]
+
+    mirrored = dict(calib, corners_px=points(calib["corners_px"]))
+    if calib["markers_px"] is not None:
+        mirrored["markers_px"] = [None if marker is None else points(marker)
+                                   for marker in calib["markers_px"]]
+    return mirrored
+
+
 def save_calibration(path, calib) -> dict:
     """Write the fields analyze_frame() needs to `path`; returns them."""
     saved = {k: calib[k] for k in SAVED_KEYS}

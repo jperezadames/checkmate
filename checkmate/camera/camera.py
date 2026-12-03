@@ -8,7 +8,7 @@ import cv2
 from checkmate.camera import sources
 from checkmate.camera.ai_reader import API_KEY_ENV, AiClassifier, DeepSeekReader, annotate, api_key
 from checkmate.camera.aruco import MIN_MARKERS, corners_from_markers, find_markers
-from checkmate.camera.calibration import load_calibration, save_calibration
+from checkmate.camera.calibration import load_calibration, mirror_calibration, save_calibration
 from checkmate.camera.motion import MotionDetector, shrink
 from checkmate.camera.vision import analyze_frame, calibrate_from_frame, draw_debug
 from checkmate.config import REPO_ROOT
@@ -39,6 +39,9 @@ class Camera:
         self.device_index = int(config.get("device_index", 0))
         self.width = int(config.get("width", 1280))
         self.height = int(config.get("height", 720))
+        self.flip_horizontal = config.get("flip_horizontal", False)
+        if type(self.flip_horizontal) is not bool:
+            raise ValueError("camera.flip_horizontal must be true or false")
         # A relative path is relative to the repo root, like config.json.
         self.calibration_file = REPO_ROOT / config.get("calibration_file", "calibration.json")
         self.manual_corners = config.get("manual_corners")
@@ -67,6 +70,10 @@ class Camera:
         return AiClassifier(DeepSeekReader(ai), retry_s=float(ai.get("retry_s", 2.0)),
                             give_up_s=float(ai.get("give_up_s", 15.0)))
 
+    def _orient_calibration(self, calib):
+        # The same reflection converts sensor coordinates to capture coordinates and back.
+        return mirror_calibration(calib) if self.flip_horizontal and calib is not None else calib
+
     # -- lifecycle --------------------------------------------------------
 
     def start(self) -> dict:
@@ -79,7 +86,7 @@ class Camera:
         except Exception as e:
             return err("CAMERA_NOT_READY", f"cannot open camera ({self.backend}): {e}")
         with self._lock:
-            self._calib = load_calibration(self.calibration_file)
+            self._calib = self._orient_calibration(load_calibration(self.calibration_file))
             self._frame = self._warped = self._obs = None
             self._frame_ts = time.monotonic()  # counts as a frame, so the timeout starts now
             self._motion.reset()
@@ -120,8 +127,18 @@ class Camera:
 
             if self.manual_corners is not None:
                 corners, markers = self.manual_corners, None
+                if self.flip_horizontal:
+                    corners = [[frame.shape[1] - 1 - x, y] for x, y in corners]
             else:
                 found = find_markers(frame)
+                if self.flip_horizontal and len(found) < MIN_MARKERS:
+                    # A display flip mirrors the marker codes too. Detect them in the native
+                    # image if needed, then reflect their coordinates into the corrected frame.
+                    native = find_markers(cv2.flip(frame, 1))
+                    if len(native) > len(found):
+                        width = frame.shape[1]
+                        found = {marker_id: [[width - 1 - x, y] for x, y in points]
+                                 for marker_id, points in native.items()}
                 if len(found) < MIN_MARKERS:
                     return err("CALIBRATION_FAILED",
                                f"found {len(found)} of the 4 ArUco markers (ids 0-3); at least {MIN_MARKERS} are needed")
@@ -135,9 +152,9 @@ class Camera:
                 return err("CALIBRATION_FAILED",
                            "board not recognized; put the pieces in the starting position")
 
-            saved = save_calibration(self.calibration_file, calib)
+            saved = save_calibration(self.calibration_file, self._orient_calibration(calib))
             with self._lock:
-                self._calib = saved
+                self._calib = self._orient_calibration(saved)
                 self._warped = self._obs = None
                 self._motion.reset()
                 if self._ai is not None:
@@ -188,6 +205,8 @@ class Camera:
                 continue
             if frame.ndim == 3 and frame.shape[2] == 4:
                 frame = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
+            if self.flip_horizontal:
+                frame = cv2.flip(frame, 1)
             ts = time.monotonic()
 
             with self._lock:
@@ -252,7 +271,7 @@ class Camera:
         return None
 
     def get_frame_image(self):
-        """JPEG of the latest camera frame as it is, or None before the first frame."""
+        """JPEG of the latest frame after the configured flip, or None before the first frame."""
         try:
             with self._lock:
                 frame = self._frame

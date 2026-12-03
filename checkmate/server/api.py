@@ -68,7 +68,7 @@ def _jpeg(request, kind):
 
 @router.get("/frame.jpg")
 def frame_jpg(request: Request):
-    """The latest camera frame as it is."""
+    """The latest camera frame with the configured horizontal flip applied."""
     return _jpeg(request, "frame")
 
 

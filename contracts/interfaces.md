@@ -153,6 +153,7 @@ One file, one section per module. Each module only reads its own section.
     "device_index": 0,
     "width": 1280,
     "height": 720,
+    "flip_horizontal": false,
     "calibration_file": "calibration.json",
     "stable_time_s": 0.5,
     "manual_corners": null,
@@ -185,6 +186,7 @@ One file, one section per module. Each module only reads its own section.
 ```
 `camera.backend`: `"picamera2"` for the Raspberry Pi camera module, `"v4l2"` for a USB webcam.
 `camera.calibration_file`: a relative path is relative to the repo root.
+`camera.flip_horizontal`: boolean, default `false`. When `true`, captured images are reflected left-to-right before previewing or processing them. Saved calibration and `manual_corners` remain in native, unflipped sensor coordinates; the camera reflects their points in memory so toggling the option preserves square identities. Restart to apply a config change; no recalibration is needed solely for the flip. ArUco detection also tries the native frame when a software flip mirrors the marker codes.
 `camera.classifier`: `"opencv"` tells empty, white and black squares apart by their colors; `"ai"` has a vision model read them (2.8). This is the one the server starts with; `set_classifier` (5.5) switches it while running, until the next restart. `camera.ai` is only read with `"ai"`; the API key comes from the environment variable `DEEPSEEK_API_KEY`, or else from the git-ignored `.env` file in the repo root, never from this file.
 `camera.manual_corners`: `null` to find the board with 4 ArUco markers (`DICT_4X4_50`, ids 0, 1, 2, 3, one just outside each board corner in any order, its sides along the board's edges; print them with `scripts/camera/make_aruco_markers.py`; calibration needs at least 3 of them in view: with all 4 their inner corners are the board corners, with 3 the 4th corner is worked out from where the 3 markers' corners are), or 4 `[x, y]` frame pixels of the board corners, in any order, to use instead of markers. Calibration decides which corner is a1 from the pieces (2.2).
 
@@ -253,7 +255,7 @@ Errors: `CAMERA_NOT_READY` (not started, not calibrated, calibrated at a differe
 ### 2.4 `Camera.get_debug_image() -> bytes | None` (optional, nice to have)
 JPEG of the warped top-down board with the grid and detected colors drawn on. The UI can show it on a "camera check" screen. Before calibration it is the raw camera frame, so the camera can be aimed. `None` if there's no frame.
 
-`Camera.get_frame_image() -> bytes | None`: JPEG of the latest camera frame as it is. `None` before the first frame.
+`Camera.get_frame_image() -> bytes | None`: JPEG of the latest camera frame after `flip_horizontal` is applied. `None` before the first frame.
 
 `Camera.get_ai_image(sent=False) -> bytes | None`: JPEG of the picture the vision model gets (2.8), made from the current frame: straightened, edges grayed, squares labelled. `None` before calibration. With `sent=True`, the last picture actually sent with `classifier` `"ai"` (`None` if none). `FakeCamera` returns `None` for both.
 

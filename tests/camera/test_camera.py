@@ -93,9 +93,77 @@ def test_camera_manual_corners(config):
     cam.close()
 
 
-def test_camera_calibrates_with_3_markers(config):
-    _FakeSource.frame = render(START_OCC, missing=["a8"])
+def test_camera_unmirrors_capture_before_calibration_and_observation(config):
+    original = render(START_OCC)
+    _FakeSource.frame = cv2.flip(original, 1)
+    cam = Camera({**config, "flip_horizontal": True})
+    try:
+        cam.start()
+        jpeg = _wait_for(cam.get_frame_image)
+        decoded = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+        assert np.abs(decoded.astype(float) - original).mean() < 3
+        assert cam.calibrate()["ok"]  # ArUco markers are readable again after unmirroring.
+        _stable_obs(cam, START_OCC)
+        _FakeSource.frame = cv2.flip(render(occupancy_from_fen(AFTER_E4)), 1)
+        _stable_obs(cam, occupancy_from_fen(AFTER_E4))
+        assert cam.get_ai_image() is not None
+    finally:
+        cam.close()
+
+
+def test_capture_flip_preserves_existing_calibration_and_square_mapping(config):
     cam = Camera(config)
+    try:
+        cam.start()
+        _wait_for(cam.get_frame_image)
+        assert cam.calibrate()["ok"]
+    finally:
+        cam.close()
+    saved = cam.calibration_file.read_bytes()
+
+    cam = Camera({**config, "flip_horizontal": True})
+    try:
+        assert cam.start() == {"ok": True, "calibrated": True}
+        _stable_obs(cam, START_OCC)
+        assert cam.calibration_file.read_bytes() == saved
+        assert cam.calibrate()["ok"]  # Still detects markers when a native image is flipped.
+        _FakeSource.frame = render(occupancy_from_fen(AFTER_E4))
+        _stable_obs(cam, occupancy_from_fen(AFTER_E4))
+    finally:
+        cam.close()
+
+    # Switching the flip back off also uses the same untouched calibration file.
+    cam = Camera(config)
+    try:
+        assert cam.start() == {"ok": True, "calibrated": True}
+        _stable_obs(cam, occupancy_from_fen(AFTER_E4))
+    finally:
+        cam.close()
+
+
+def test_capture_flip_accepts_manual_corners_in_native_sensor_coordinates(config):
+    _FakeSource.frame = cv2.flip(render(START_OCC, markers=False), 1)
+    corners = [[FRAME_W - 1 - x, y] for x, y in expected_corners()]
+    cam = Camera({**config, "flip_horizontal": True, "manual_corners": corners})
+    try:
+        cam.start()
+        _wait_for(cam.get_frame_image)
+        assert cam.calibrate()["ok"]
+        _stable_obs(cam, START_OCC)
+    finally:
+        cam.close()
+
+
+@pytest.mark.parametrize("value", ["false", "true", 0, 1, None])
+def test_capture_flip_requires_a_boolean(config, value):
+    with pytest.raises(ValueError, match="flip_horizontal"):
+        Camera({**config, "flip_horizontal": value})
+
+
+@pytest.mark.parametrize("flipped", [False, True])
+def test_camera_calibrates_with_3_markers(config, flipped):
+    _FakeSource.frame = render(START_OCC, missing=["a8"])
+    cam = Camera({**config, "flip_horizontal": flipped})
     cam.start()
     _wait_for(lambda: cam.get_debug_image())
     r = cam.calibrate()

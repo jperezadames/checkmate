@@ -145,12 +145,19 @@ curl -X POST localhost:8000/api/command -H 'Content-Type: application/json' -d '
 
 It is saved to `calibration.json` and loaded on every later start. Calibrate again whenever the camera or the board moves: **Recalibrate camera** on the game setup screen, before a new game.
 
+**Mirrored camera:** set `camera.flip_horizontal` to `true` in the config used by the server
+(`config.local.json` when using `start.sh`, if that file exists), then restart the server.
+This reflects captured frames left-to-right before the camera preview, OpenCV, and AI use them.
+Existing calibration is adjusted in memory, preserving its square mapping; flipping alone
+does not require recalibration. Saved calibration and `manual_corners` stay in the camera's
+native, unflipped sensor coordinates. Set the option back to `false` to undo the flip.
+
 **Check the devices:**
 
 ```bash
 curl -s localhost:8000/api/health                    # {"ok": true, "devices": {"camera": "ok", "engine": "ok", "led": "ok"}}
 curl -s localhost:8000/api/camera.jpg -o board.jpg   # what the camera sees, with the grid and the detections
-curl -s localhost:8000/api/frame.jpg -o frame.jpg    # the camera frame as it is
+curl -s localhost:8000/api/frame.jpg -o frame.jpg    # the camera frame after the configured flip
 curl -s localhost:8000/api/ai.jpg -o ai.jpg          # that frame straightened and labelled for a vision model (after calibration)
 ```
 

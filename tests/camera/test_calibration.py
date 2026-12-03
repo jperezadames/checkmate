@@ -1,9 +1,12 @@
 """Calibration file save / load."""
 
+from copy import deepcopy
+
+import numpy as np
 import pytest
 
 from checkmate.camera.aruco import find_aruco_markers
-from checkmate.camera.calibration import load_calibration, save_calibration
+from checkmate.camera.calibration import load_calibration, mirror_calibration, save_calibration
 from checkmate.camera.vision import calibrate_from_frame
 from tests.camera.synthetic import START_OCC, expected_corners, render
 
@@ -49,3 +52,32 @@ def test_bad_file_is_ignored(tmp_path, content):
 
 def test_missing_file(tmp_path):
     assert load_calibration(tmp_path / "missing.json") is None
+
+
+@pytest.mark.parametrize("with_markers", [True, False])
+def test_reflecting_calibration_preserves_marker_ids_and_is_reversible(with_markers):
+    frame = render(START_OCC)
+    markers = find_aruco_markers(frame) if with_markers else None
+    if markers is not None:
+        markers[2] = None
+    calib = calibrate_from_frame(frame, expected_corners(), markers)
+    original = deepcopy(calib)
+    mirrored = mirror_calibration(calib)
+    width = calib["frame_size"][0]
+    assert mirrored["corners_px"] == [[width - 1 - x, y] for x, y in calib["corners_px"]]
+    if with_markers:
+        assert mirrored["markers_px"][2] is None
+        assert mirrored["markers_px"][0] == [[width - 1 - x, y] for x, y in calib["markers_px"][0]]
+    restored = mirror_calibration(mirrored)
+    assert np.allclose(restored.pop("corners_px"), original["corners_px"])
+    restored_markers = restored.pop("markers_px")
+    if with_markers:
+        for restored_marker, marker in zip(restored_markers, original["markers_px"]):
+            if marker is None:
+                assert restored_marker is None
+            else:
+                assert np.allclose(restored_marker, marker)
+    else:
+        assert restored_markers is None
+    assert restored == {k: v for k, v in original.items() if k not in ("corners_px", "markers_px")}
+    assert calib == original
