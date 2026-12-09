@@ -220,3 +220,84 @@ def test_square_names_match_warp_layout():
     # a8 is top-left, h1 bottom-right in the warped image.
     assert square_rect(chess.A8)[:2] == (0, 0)
     assert square_rect(chess.H1)[2:] == (640, 640)
+
+
+# -- colored pieces (camera.white_pieces / black_pieces) -----------------------------------------
+
+RED_BLUE = {**synthetic.BLACK_AND_WHITE, "white": synthetic.RED, "black": synthetic.BLUE}
+AFTER_E4_E5 = occupancy_from_fen("rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2")
+
+
+def _calibrate_colored(frame, pieces):
+    corners, markers = corners_from_markers(find_markers(frame))
+    return calibrate_from_frame(frame, corners, markers, pieces)
+
+
+def test_square_features_measure_the_color():
+    from checkmate.camera.vision import square_features, warp_board
+    feats = square_features(warp_board(render(START_OCC, colors=RED_BLUE), expected_corners()))
+    assert feats.shape == (64, 4)
+    e1, e8, e4 = (chess.parse_square(s) for s in ("e1", "e8", "e4"))
+    assert feats[e1, 2] > 25            # red: a is well above gray
+    assert feats[e8, 3] < -25           # blue: b is well below gray
+    assert abs(feats[e4, 2]) < 5 and abs(feats[e4, 3]) < 5   # an empty black or white square: gray
+
+
+def test_red_white_pieces_on_a_black_and_white_board():
+    frame = render(START_OCC, colors=RED_BLUE)
+    calib = _calibrate_colored(frame, ("red", "blue"))
+    assert _close(calib["corners_px"], expected_corners(), tol=2.5)   # a1 where it is
+    assert calib["occupancy"] == START_OCC
+    _, occ, _ = analyze_frame(render(AFTER_E4_E5, colors=RED_BLUE), calib)
+    assert occ == AFTER_E4_E5
+
+
+def test_lightness_alone_would_put_white_on_the_wrong_side():
+    # This red is darker than this blue: told nothing, calibration takes blue for White.
+    frame = render(START_OCC, colors=RED_BLUE)
+    a1, h1, h8, a8 = expected_corners()
+    assert _close(_calibrate_colored(frame, ("white", "black"))["corners_px"], [h8, a8, a1, h1], tol=2.5)
+
+
+@pytest.mark.parametrize("white, black, colors", [
+    ("blue", "red", {**synthetic.BLACK_AND_WHITE, "white": synthetic.BLUE, "black": synthetic.RED}),
+    ("red", "green", {**synthetic.BLACK_AND_WHITE, "white": synthetic.RED, "black": synthetic.GREEN}),
+    ("green", "red", {**synthetic.BLACK_AND_WHITE, "white": synthetic.GREEN, "black": synthetic.RED}),
+])
+def test_the_configured_color_decides_which_side_is_white(white, black, colors):
+    calib = _calibrate_colored(render(START_OCC, colors=colors), (white, black))
+    assert _close(calib["corners_px"], expected_corners(), tol=2.5)
+    _, occ, _ = analyze_frame(render(AFTER_E4_E5, colors=colors), calib)
+    assert occ == AFTER_E4_E5
+
+
+@pytest.mark.parametrize("ids", list(itertools.permutations(range(4)))[::6])
+def test_colored_pieces_with_the_markers_in_any_corner(monkeypatch, ids):
+    monkeypatch.setattr(synthetic, "ARUCO_IDS", dict(zip(["a1", "h1", "h8", "a8"], ids)))
+    calib = _calibrate_colored(render(START_OCC, colors=RED_BLUE), ("red", "blue"))
+    assert _close(calib["corners_px"], expected_corners(), tol=2.5)
+
+
+def test_colored_pieces_after_the_light_changes():
+    calib = _calibrate_colored(render(START_OCC, colors=RED_BLUE), ("red", "blue"))
+    _, occ, _ = analyze_frame(render(AFTER_E4_E5, colors=RED_BLUE, light=0.7), calib)
+    assert occ == AFTER_E4_E5
+
+
+@pytest.mark.parametrize("squares", [
+    None,                                                           # beige and brown
+    synthetic.BLACK_AND_WHITE,
+    {"light": (215, 195, 160), "dark": (60, 150, 50)},              # light blue and green, like the printed board
+])
+def test_pieces_that_arent_the_configured_colors_fail_calibration(squares):
+    # White and black pieces, but the config says red and blue: no side looks red.
+    assert _calibrate_colored(render(START_OCC, colors=squares), ("red", "blue")) is None
+
+
+def test_check_pieces():
+    from checkmate.camera.vision import check_pieces
+    assert check_pieces("red", "blue") == ("red", "blue")
+    with pytest.raises(ValueError, match="must differ"):
+        check_pieces("red", "red")
+    with pytest.raises(ValueError, match="one of"):
+        check_pieces("crimson", "blue")

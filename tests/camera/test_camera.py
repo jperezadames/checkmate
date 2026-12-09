@@ -254,8 +254,8 @@ class _FakeAiReader:
     calls = 0
     error = None
 
-    def __init__(self, config):
-        pass
+    def __init__(self, config, pieces=("white", "black")):
+        _FakeAiReader.pieces = pieces
 
     def read(self, jpeg):
         _FakeAiReader.calls += 1
@@ -366,4 +366,32 @@ def test_camera_open_failure(tmp_path):
     cam = Camera({"backend": "v4l2", "device_index": 99, "calibration_file": str(tmp_path / "c.json")})
     r = cam.start()
     assert r["ok"] is False and r["error"] == "CAMERA_NOT_READY"
+    cam.close()
+
+
+def test_device_index_auto_opens_the_usb_camera(monkeypatch):
+    found = ["/dev/v4l/by-id/usb-046d_0825_41E6DD50-video-index0"]
+    monkeypatch.setattr(sources.glob, "glob", lambda pattern: found)
+    monkeypatch.setattr(sources.os.path, "realpath", lambda path: "/dev/video1")
+    assert sources.find_usb_camera() == ("/dev/video1", "usb-046d_0825_41E6DD50-video-index0")
+    assert sources.resolve_device("auto") == "/dev/video1"
+    assert sources.resolve_device(2) == 2
+    found.clear()                                  # no USB camera: try the first one
+    assert sources.resolve_device("auto") == 0
+
+
+def test_camera_config_checks_the_piece_colors(config):
+    assert Camera({**config, "white_pieces": "red", "black_pieces": "blue"}).pieces == ("red", "blue")
+    assert Camera(config).pieces == ("white", "black")
+    with pytest.raises(ValueError, match="must differ"):
+        Camera({**config, "white_pieces": "red", "black_pieces": "red"})
+    assert Camera({**config, "device_index": "auto"}).device_index == "auto"
+
+
+def test_calibration_failed_names_the_piece_colors(config):
+    cam = Camera({**config, "white_pieces": "red", "black_pieces": "blue"})   # white and black on the board
+    cam.start()
+    _wait_for(lambda: cam.get_debug_image())
+    r = cam.calibrate()
+    assert r["error"] == "CALIBRATION_FAILED" and "red pieces are White's" in r["message"]
     cam.close()

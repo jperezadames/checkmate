@@ -279,7 +279,13 @@ class GameLoop:
         elif status == "invalid":
             self.promotion = None
             self.phase = "human_turn"
+            print(f"[game] no legal move matches the board (read by {self._reader()}); changed: "
+                  f"{', '.join(res['changed_squares'])}", flush=True)
             self._board_problem_later(occupancy, res["changed_squares"], ILLEGAL_PROBLEM)
+
+    def _reader(self):
+        """What read the board, for the log: "ai" or "opencv" (a fake camera: "fake")."""
+        return getattr(self.camera, "classifier", None) or "fake"
 
     def _step_engine_thinking(self):
         res = self.engine.get_engine_move()  # blocks about think_time_s
@@ -312,6 +318,7 @@ class GameLoop:
 
     def _play(self, uci):
         """A move seen on the board (human's, or the computer's once played): push and rate it."""
+        print(f"[game] move {uci} seen on the board (read by {self._reader()})", flush=True)
         res = self.engine.push_move(uci)
         if not res["ok"]:  # detect_move only returns legal moves, so this is a bug
             self.toast("error", f"Move {uci} not accepted: {res['message']}")

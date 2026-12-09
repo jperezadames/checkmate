@@ -1,10 +1,12 @@
 {
   "camera": {
     "backend": "v4l2",
-    "device_index": 0,
+    "device_index": "auto",
     "width": 1280,
     "height": 720,
     "flip_horizontal": false,
+    "white_pieces": "red",
+    "black_pieces": "blue",
     "calibration_file": "calibration.json",
     "stable_time_s": 0.5,
     "manual_corners": null,

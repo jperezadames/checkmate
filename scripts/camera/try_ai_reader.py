@@ -27,7 +27,7 @@ from checkmate.camera.vision import calibrate_from_frame  # noqa: E402
 from checkmate.config import DEFAULT_PATH, REPO_ROOT, load_config  # noqa: E402
 
 
-def board_corners_in(photo, calibration_file):
+def board_corners_in(photo, calibration_file, pieces):
     h, w = photo.shape[:2]
     if calibration_file.exists():
         calib = json.loads(calibration_file.read_text())
@@ -38,7 +38,7 @@ def board_corners_in(photo, calibration_file):
     if corners is None:
         sys.exit(f"no calibration file for this photo size, and {len(found)} of the 4 ArUco markers "
                  "found (at least 3 needed, just outside the board's corners)")
-    calib = calibrate_from_frame(photo, corners, markers)
+    calib = calibrate_from_frame(photo, corners, markers, pieces)
     if calib is not None:
         return calib["corners_px"], f"from {len(found)} markers; a1 from the starting position"
     return corners, f"from {len(found)} markers (not a starting position: a1 may be any corner)"
@@ -54,13 +54,14 @@ def main():
     config = load_config(os.environ.get("CHECKMATE_CONFIG", DEFAULT_PATH))["camera"]
     calibration = Path(sys.argv[2]) if len(sys.argv) > 2 else REPO_ROOT / config.get("calibration_file", "calibration.json")
 
-    corners, where = board_corners_in(photo, calibration)
+    pieces = (config.get("white_pieces", "white"), config.get("black_pieces", "black"))
+    corners, where = board_corners_in(photo, calibration, pieces)
     jpeg = annotate(photo, corners)
     sent = photo_path.with_name(photo_path.stem + "_ai.jpg")
     sent.write_bytes(jpeg)
     print(f"board corners {where}; picture sent: {sent}")
 
-    reader = DeepSeekReader(config.get("ai") or {})
+    reader = DeepSeekReader(config.get("ai") or {}, pieces=pieces)
     start = time.monotonic()
     res = reader.read(jpeg)
     print(f"{time.monotonic() - start:.1f} s")

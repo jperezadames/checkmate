@@ -17,6 +17,11 @@ LIGHT = (181, 217, 240)
 DARK = (99, 136, 181)
 SKIN = (140, 170, 220)
 
+# Other boards and piece sets for render(colors=...), BGR: a black and white board, red and blue
+# pieces. This red is darker than this blue, so lightness alone puts White on the wrong side.
+BLACK_AND_WHITE = {"light": (235, 235, 235), "dark": (40, 40, 40)}
+RED, BLUE, GREEN = (40, 40, 210), (220, 120, 40), (40, 150, 40)
+
 # Where the canvas corners land in the camera frame (a slightly tilted view).
 CANVAS_IN_FRAME = np.float32([[300, 20], [990, 50], [1060, 700], [230, 690]])  # TL, TR, BR, BL
 
@@ -35,25 +40,31 @@ def expected_corners():
     return cv2.perspectiveTransform(pts, _canvas_to_frame_matrix()).reshape(4, 2).tolist()
 
 
-def render(occupancy, markers=True, hand=False, light=1.0, glare=0, missing=()):
+def render(occupancy, markers=True, hand=False, light=1.0, glare=0, missing=(), colors=None):
     """Camera frame of the board. `hand` adds a hand-sized blob over e2-e3 (about 1.5 squares).
-    `missing` lists board corners ("a1", ...) left without their marker.
+    `missing` lists board corners ("a1", ...) left without their marker. `colors` replaces the
+    squares' ("light", "dark") and the pieces' ("white", "black": solid discs) BGR colors.
 
     `light` scales the brightness of everything on the board (a dimmer room), `glare` adds to it
     (a washed-out picture).
     """
     canvas = np.full((CANVAS, CANVAS, 3), 255, np.uint8)
+    colors = colors or {}
     for i in range(64):
         file, rank = i % 8, i // 8
         x0, y0 = MARGIN + file * SQ, MARGIN + (7 - rank) * SQ
         dark = (file + rank) % 2 == 0
-        cv2.rectangle(canvas, (x0, y0), (x0 + SQ - 1, y0 + SQ - 1), DARK if dark else LIGHT, -1)
+        square = colors.get("dark", DARK) if dark else colors.get("light", LIGHT)
+        cv2.rectangle(canvas, (x0, y0), (x0 + SQ - 1, y0 + SQ - 1), square, -1)
         center = (x0 + SQ // 2, y0 + SQ // 2)
         if occupancy[i] == "W":
-            cv2.circle(canvas, center, 28, (235, 235, 235), -1)
-            cv2.circle(canvas, center, 28, (60, 60, 60), 2)
+            if "white" in colors:
+                cv2.circle(canvas, center, 28, colors["white"], -1)
+            else:
+                cv2.circle(canvas, center, 28, (235, 235, 235), -1)
+                cv2.circle(canvas, center, 28, (60, 60, 60), 2)
         elif occupancy[i] == "B":
-            cv2.circle(canvas, center, 28, (30, 30, 30), -1)
+            cv2.circle(canvas, center, 28, colors.get("black", (30, 30, 30)), -1)
 
     if hand:
         center = (MARGIN + 4 * SQ + SQ // 2, MARGIN + 6 * SQ)  # e-file, between ranks 2 and 3

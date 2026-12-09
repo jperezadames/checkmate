@@ -150,10 +150,12 @@ One file, one section per module. Each module only reads its own section.
 {
   "camera": {
     "backend": "v4l2",
-    "device_index": 0,
+    "device_index": "auto",
     "width": 1280,
     "height": 720,
     "flip_horizontal": false,
+    "white_pieces": "red",
+    "black_pieces": "blue",
     "calibration_file": "calibration.json",
     "stable_time_s": 0.5,
     "manual_corners": null,
@@ -185,6 +187,8 @@ One file, one section per module. Each module only reads its own section.
 }
 ```
 `camera.backend`: `"picamera2"` for the Raspberry Pi camera module, `"v4l2"` for a USB webcam.
+`camera.device_index` (`"v4l2"`): a number for `/dev/videoN`, or `"auto"` for the first USB camera in `/dev/v4l/by-id/` (its number changes when it is plugged in again or the Pi restarts; its by-id name doesn't). `"auto"` with no USB camera found, or not on Linux, opens camera 0. The server prints the camera it opened (`[camera] opened /dev/video1`).
+`camera.white_pieces`, `camera.black_pieces`: the colors of White's and Black's pieces, one of `white`, `black`, `red`, `orange`, `yellow`, `green`, `blue`, `purple`, `pink`; they must differ. Defaults `"white"` and `"black"`. Calibration finds which side White sits on from them (2.2), and the vision model is told which color is which (2.8). With two of white and black, the sides are told apart by lightness; otherwise by color.
 `camera.calibration_file`: a relative path is relative to the repo root.
 `camera.flip_horizontal`: boolean, default `false`. When `true`, captured images are reflected left-to-right before previewing or processing them. Saved calibration and `manual_corners` remain in native, unflipped sensor coordinates; the camera reflects their points in memory so toggling the option preserves square identities. Restart to apply a config change; no recalibration is needed solely for the flip. ArUco detection also tries the native frame when a software flip mirrors the marker codes.
 `camera.classifier`: `"opencv"` tells empty, white and black squares apart by their colors; `"ai"` has a vision model read them (2.8). This is the one the server starts with; `set_classifier` (5.5) switches it while running, until the next restart. `camera.ai` is only read with `"ai"`; the API key comes from the environment variable `DEEPSEEK_API_KEY`, or else from the git-ignored `.env` file in the repo root, never from this file.
@@ -208,7 +212,7 @@ Opens the camera and starts a background thread that reads frames continuously, 
 Calling `start()` again while frames are arriving does nothing. If no frame has arrived for 2 s, it closes and reopens the camera (this is what `retry` relies on, section 6).
 
 ### 2.2 `Camera.calibrate() -> dict`
-Finds the board in the current frame (e.g. the ArUco markers on the board corners, at least 3 of the 4, or a fixed manual corner list), computes the perspective warp to a top-down 8×8 grid, works out which corner is a1, and saves everything to `calibration_file`. Takes ≤ 5 s. **The board should be in the starting position** while calibrating, so the module can check orientation: white pieces must be on ranks 1–2.
+Finds the board in the current frame (e.g. the ArUco markers on the board corners, at least 3 of the 4, or a fixed manual corner list), computes the perspective warp to a top-down 8×8 grid, works out which corner is a1, and saves everything to `calibration_file`. Takes ≤ 5 s. **The board should be in the starting position** while calibrating, so the module can check orientation: White's pieces (`camera.white_pieces`) must be on ranks 1–2. With white and black pieces, White's are the lighter ones; with a colored set, the side whose pieces are closer in color to `camera.white_pieces` is White's, and calibration fails if neither side clearly is (`CALIBRATION_FAILED` names the colors set).
 
 Output:
 ```json
@@ -305,8 +309,9 @@ Main uses it in two places:
 - In Picamera2, format `"RGB888"` gives pixels in **B, G, R** order, which is what OpenCV expects. The default preview format `XBGR8888` has 4 channels.
 - `apt install python3-opencv` on Bookworm gives OpenCV 4.6 (old ArUco API, `cv2.aruco.detectMarkers`). `cv2.aruco.ArucoDetector` needs ≥ 4.7 (pip `opencv-python` in a venv created with `--system-site-packages`, so Picamera2 stays visible).
 - Lock exposure and white balance after warm-up (`AeEnable`/`AwbEnable` = False), so the classification doesn't drift when lighting changes.
+- Each square is measured in the middle half of it (the base of a tall piece stands there; its top leans away): the lightness's mean and spread, and the mean color (LAB `a`, `b`). Calibration learns what an empty square, a White piece and a Black piece look like there from the starting position, separately for dark and light squares, and later frames are matched to the nearest. The color tells apart pieces of similar lightness (red and green) and a dark piece on a dark square. Calibration files from before the color was measured are ignored (`"calibrated": false`), so calibrate again.
 - Every frame, the squares' brightness is matched to the calibration frame through the black and white of the ArUco markers seen at calibration (their places and levels are saved with the calibration), so the whole picture getting brighter or darker (room light, a screen's brightness) doesn't change the classes. A change in one place only (a shadow, an LED lighting a square) isn't corrected, and neither is anything with `manual_corners` (no markers). Calibration files from before this are ignored (`"calibrated": false`), so calibrate again.
-- With `camera.classifier` `"ai"`, a vision model reads the squares instead of the color classification (`checkmate/camera/ai_reader.py`). The camera still finds the board, which side is white and when the board is still; `get_observation()` keeps its shape. When the board has been still for `stable_time_s` and looks different from the board last read, the camera sends one picture: the board straightened with a1 at the bottom left, half a square of the frame around it, a grid, and each square's name in its top-left corner. The model answers `"."`, `"W"` or `"B"` for each of the 64 squares, and whether a hand or another object hides the board. Until the board as it is now has been read, `stable` is `false`, so the game loop waits as it does while a hand is over the board; an answer is dropped if anything moved meanwhile, and an obstructed picture waits for the next motion. `low_confidence` is empty. DeepSeek's JSON mode only promises valid JSON, so the answer is checked (all 64 squares, known values) and asked again when unusable. Reads failing for `camera.ai.give_up_s` make `get_observation()` return `CAMERA_NOT_READY` ("can't read the board with the AI: ...") until a read works again.
+- With `camera.classifier` `"ai"`, a vision model reads the squares instead of the color classification (`checkmate/camera/ai_reader.py`). The camera still finds the board, which side is white and when the board is still; `get_observation()` keeps its shape. When the board has been still for `stable_time_s` and looks different from the board last read, the camera sends one picture: the board straightened with a1 at the bottom left, half a square of the frame around it, a grid, and each square's name in its top-left corner. The model answers `"."`, `"W"` or `"B"` for each of the 64 squares, and whether a hand or another object hides the board. Until the board as it is now has been read, `stable` is `false`, so the game loop waits as it does while a hand is over the board; an answer is dropped if anything moved meanwhile, and an obstructed picture waits for the next motion. `low_confidence` is empty. DeepSeek's JSON mode only promises valid JSON, so the answer is checked (all 64 squares, known values) and asked again when unusable. Reads failing for `camera.ai.give_up_s` make `get_observation()` return `CAMERA_NOT_READY` ("can't read the board with the AI: ...") until a read works again. The prompt names the pieces by `camera.white_pieces` and `black_pieces` ("W": a red piece), and an answer of a color's name counts as that side. Each read prints a line in the server's terminal: `[ai] read #3 sent (the board is still and changed)`, then `done in 2.1 s: changed e2 W->., e4 .->W`, or why it was dropped, waited (a hand) or failed; and the game loop prints each move it sees with what read the board (`[game] move e2e4 seen on the board (read by ai)`).
 
 ---
 

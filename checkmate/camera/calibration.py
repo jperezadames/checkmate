@@ -4,6 +4,8 @@ import json
 
 from checkmate.camera.vision import CLASSES
 
+FEATURES = 4  # per square: lightness mean and spread, color a and b (vision.square_features)
+
 SAVED_KEYS = ("corners_px", "frame_size", "centroids", "markers_px", "levels")
 
 
@@ -54,7 +56,8 @@ def _check(calib):
     ok = (
         len(corners) == 4 and all(len(p) == 2 for p in corners)
         and len(size) == 2
-        and all(len(centroids[shade][cls]) == 2 for shade in ("dark", "light") for cls in CLASSES)
+        # files from before the color was measured have 2 numbers per class: calibrate again
+        and all(len(centroids[shade][cls]) == FEATURES for shade in ("dark", "light") for cls in CLASSES)
         # markers and their levels: both, or neither (manual corners)
         and (markers is None) == (levels is None)
         # one per marker id, None for a marker not seen at calibration

@@ -286,3 +286,75 @@ def test_failed_reads_are_retried_and_reported_after_a_while():
     pool.finish()                                               # ... works
     assert feed(ai, now=7) == (START_OCC, True)
     assert ai.problem(7) is None
+
+
+# -- piece colors -------------------------------------------------------------------------------
+
+def test_prompt_names_the_piece_colors():
+    from checkmate.camera.ai_reader import make_prompt
+    assert make_prompt() == PROMPT
+    assert '"W"  a white (light-colored) piece' in PROMPT
+    colored = make_prompt("red", "blue")
+    assert '"W"  a red piece' in colored and '"B"  a blue piece' in colored
+    assert "light-colored" not in colored
+
+
+def test_request_with_colored_pieces():
+    data = dict(zip(SQUARES, START_OCC))
+    data.update({"e1": "red", "e8": "Blue"})              # the colors' names are understood too
+    client = FakeClient(json.dumps(data))
+    res = DeepSeekReader({}, client=client, pieces=("red", "blue")).read(b"x")
+    assert res["occupancy"] == START_OCC
+    assert '"W"  a red piece' in client.requests[0]["messages"][0]["content"]
+
+
+# -- the log ------------------------------------------------------------------------------------
+
+def make_logged(*results, **kwargs):
+    lines = []
+    reader, pool = ScriptedReader(*results), HandPool()
+    return AiClassifier(reader, pool=pool, log=lines.append, **kwargs), pool, lines
+
+
+def test_log_says_when_a_read_is_sent_and_what_it_found():
+    after = occupancy_from_fen(AFTER_E4)
+    ai, pool, lines = make_logged(ok(START_OCC), ok(after))
+    feed(ai)
+    pool.finish()
+    feed(ai)
+    feed(ai, CHANGED_BOARD, stable=False)
+    feed(ai, CHANGED_BOARD)
+    pool.finish()
+    feed(ai, CHANGED_BOARD)
+    assert lines[0] == "[ai] read #1 sent (first read)"
+    assert lines[1].startswith("[ai] read #1 done in ") and lines[1].endswith(": 32 pieces on the board")
+    assert lines[2] == "[ai] read #2 sent (the board is still and changed)"
+    assert lines[3].endswith("changed e2 W->., e4 .->W")
+
+
+def test_log_says_why_a_read_wasnt_used():
+    down = {"ok": False, "error": "AI_UNAVAILABLE", "message": "no route"}
+    ai, pool, lines = make_logged(ok(START_OCC), ok(START_OCC, obstructed=True), down, retry_s=2.0)
+    feed(ai)                                      # read 1 ...
+    feed(ai, CHANGED_BOARD, stable=False)         # ... and the board moves
+    pool.finish()
+    feed(ai, CHANGED_BOARD)                       # read 1 dropped, read 2 sent
+    pool.finish()
+    feed(ai, CHANGED_BOARD)                       # a hand in the picture
+    feed(ai, CHANGED_BOARD, stable=False)
+    feed(ai, CHANGED_BOARD, now=1)                # read 3
+    pool.finish()
+    feed(ai, CHANGED_BOARD, now=1)
+    assert "dropped after" in lines[1] and "the board moved while it was read" in lines[1]
+    assert "something covers the board; waiting for it to move" in lines[3]
+    assert "read #3 failed after" in lines[5] and "(AI_UNAVAILABLE: no route); trying again in 2 s" in lines[5]
+
+
+def test_log_when_the_board_didnt_change():
+    ai, pool, lines = make_logged(ok(START_OCC))
+    feed(ai)
+    pool.finish()
+    feed(ai)
+    feed(ai, stable=False)                        # a hand came and went
+    feed(ai)
+    assert lines[-1] == "[ai] the board looks as it did at the last read: not read again"

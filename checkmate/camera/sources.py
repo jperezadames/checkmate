@@ -1,5 +1,7 @@
 """Frame sources: each has read() -> BGR numpy image (or None) and close()."""
 
+import glob
+import os
 import sys
 import time
 
@@ -11,10 +13,33 @@ BACKENDS = ("picamera2", "v4l2")
 WARMUP_S = 1.0
 
 
+# USB cameras by their maker, model and serial number: these names don't change when the
+# camera is plugged in again or the Pi restarts, unlike /dev/videoN.
+USB_CAMERAS = "/dev/v4l/by-id/usb-*-video-index0"
+
+
+def find_usb_camera():
+    """(path, name) of the first USB camera, e.g. ("/dev/video1", "usb-046d_0825_..."), or None
+    when there is none or this isn't Linux. index0 is a camera's picture; index1 its metadata."""
+    links = sorted(glob.glob(USB_CAMERAS))
+    if not links:
+        return None
+    return os.path.realpath(links[0]), os.path.basename(links[0])
+
+
+def resolve_device(device_index):
+    """camera.device_index -> what to open: a number as it is; "auto" the first USB camera's
+    /dev/videoN, or 0 when none is found (a Mac's own camera, or let opening it fail)."""
+    if device_index != "auto":
+        return int(device_index)
+    found = find_usb_camera()
+    return found[0] if found else 0
+
+
 def open_source(backend, device_index, width, height):
     if backend == "picamera2":
         return Picamera2Source(width, height)
-    return V4l2Source(device_index, width, height)
+    return V4l2Source(resolve_device(device_index), width, height)
 
 
 class Picamera2Source:
@@ -38,12 +63,14 @@ class Picamera2Source:
 
 
 class V4l2Source:
-    def __init__(self, device_index, width, height):
+    def __init__(self, device, width, height):
+        """`device`: a number (/dev/videoN) or a path."""
         # V4L2 only exists on Linux; elsewhere (a Mac while developing) let OpenCV choose.
         api = cv2.CAP_V4L2 if sys.platform.startswith("linux") else cv2.CAP_ANY
-        self.cap = cv2.VideoCapture(device_index, api)
+        self.name = device if isinstance(device, str) else f"/dev/video{device}"
+        self.cap = cv2.VideoCapture(device, api)
         if not self.cap.isOpened():
-            raise RuntimeError(f"cannot open /dev/video{device_index}")
+            raise RuntimeError(f"cannot open {self.name}")
         self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
         self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
         self._lock_exposure()

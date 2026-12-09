@@ -10,7 +10,7 @@ from checkmate.camera.ai_reader import API_KEY_ENV, AiClassifier, DeepSeekReader
 from checkmate.camera.aruco import MIN_MARKERS, corners_from_markers, find_markers
 from checkmate.camera.calibration import load_calibration, mirror_calibration, save_calibration
 from checkmate.camera.motion import MotionDetector, shrink
-from checkmate.camera.vision import analyze_frame, calibrate_from_frame, draw_debug
+from checkmate.camera.vision import analyze_frame, calibrate_from_frame, check_pieces, draw_debug
 from checkmate.config import REPO_ROOT
 from checkmate.errors import err
 
@@ -36,7 +36,13 @@ class Camera:
         if config.get("backend") not in sources.BACKENDS:
             raise ValueError(f"camera.backend must be one of {sources.BACKENDS}, got {config.get('backend')!r}")
         self.backend = config["backend"]
-        self.device_index = int(config.get("device_index", 0))
+        # A number for /dev/videoN, or "auto": the first USB camera, whatever number it got.
+        self.device_index = config.get("device_index", 0)
+        if self.device_index != "auto":
+            self.device_index = int(self.device_index)
+        # The two sides' piece colors: the color of White's tells which side White sits on when
+        # calibrating, and the AI is told which color is which (section 1.6).
+        self.pieces = check_pieces(config.get("white_pieces", "white"), config.get("black_pieces", "black"))
         self.width = int(config.get("width", 1280))
         self.height = int(config.get("height", 720))
         self.flip_horizontal = config.get("flip_horizontal", False)
@@ -67,7 +73,7 @@ class Camera:
 
     def _make_ai(self):
         ai = self._ai_config
-        return AiClassifier(DeepSeekReader(ai), retry_s=float(ai.get("retry_s", 2.0)),
+        return AiClassifier(DeepSeekReader(ai, pieces=self.pieces), retry_s=float(ai.get("retry_s", 2.0)),
                             give_up_s=float(ai.get("give_up_s", 15.0)))
 
     def _orient_calibration(self, calib):
@@ -85,6 +91,7 @@ class Camera:
             self._source = sources.open_source(self.backend, self.device_index, self.width, self.height)
         except Exception as e:
             return err("CAMERA_NOT_READY", f"cannot open camera ({self.backend}): {e}")
+        print(f"[camera] opened {getattr(self._source, 'name', self.backend)}", flush=True)
         with self._lock:
             self._calib = self._orient_calibration(load_calibration(self.calibration_file))
             self._frame = self._warped = self._obs = None
@@ -147,10 +154,13 @@ class Camera:
                     return err("CALIBRATION_FAILED",
                                "the 3 ArUco markers found don't sit just outside 3 corners of the board")
 
-            calib = calibrate_from_frame(frame, corners, markers)
+            calib = calibrate_from_frame(frame, corners, markers, self.pieces)
             if calib is None:
+                white, black = self.pieces
                 return err("CALIBRATION_FAILED",
-                           "board not recognized; put the pieces in the starting position")
+                           "board not recognized; put the pieces in the starting position "
+                           f"({white} pieces are White's, {black} Black's: camera.white_pieces "
+                           "and black_pieces in the config)")
 
             saved = save_calibration(self.calibration_file, self._orient_calibration(calib))
             with self._lock:

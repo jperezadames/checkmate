@@ -26,6 +26,34 @@ CLASSES = (".", "W", "B")
 # What the board must show while calibrating.
 START_OCC = occupancy_from_fen(START_FEN)
 
+# Piece colors camera.white_pieces / camera.black_pieces may name (section 1.6): their color as
+# OpenCV's LAB a, b (each minus 128: 0 is gray, + is red / yellow, - is green / blue). What a
+# camera sees is duller than these, so they only say which way a color leans. White and black
+# have none: two such sets are told apart by their lightness instead.
+PIECE_COLORS = {
+    "white": (0, 0), "black": (0, 0),
+    "red": (55, 40), "orange": (30, 60), "yellow": (-5, 70), "green": (-50, 40),
+    "blue": (10, -50), "purple": (40, -35), "pink": (45, -5),
+}
+NEUTRAL = ("white", "black")
+DEFAULT_PIECES = ("white", "black")  # (White's color, Black's color)
+# With colored pieces, the sides must be this much closer to their colors one way round than the
+# other (LAB a, b units), or the pieces aren't the colors set and calibration fails.
+MIN_COLOR_MARGIN = 6.0
+# ... and each colored side's squares must lean at least this far from gray toward its color:
+# white and black pieces on a colored board can make the comparison above come out by chance.
+MIN_COLOR_LEAN = 6.0
+
+
+def check_pieces(white, black):
+    """(white, black) piece colors from the config, or ValueError."""
+    for name in (white, black):
+        if name not in PIECE_COLORS:
+            raise ValueError(f"piece color must be one of {', '.join(PIECE_COLORS)}, got {name!r}")
+    if white == black:
+        raise ValueError("camera.white_pieces and camera.black_pieces must differ")
+    return white, black
+
 
 def square_rect(i):
     """Pixel rect (x0, y0, x1, y1) of square index i in the warped image."""
@@ -52,14 +80,18 @@ def warp_board(frame, corners_px):
 
 
 def square_features(warped):
-    """64 x 2 array: (mean, std) of the L channel in the center patch of each square."""
-    lightness = cv2.cvtColor(warped, cv2.COLOR_BGR2LAB)[:, :, 0].astype(np.float32)
+    """64 x 4 array for the center patch of each square, in LAB: the lightness's mean and spread,
+    and the mean color a, b (minus 128, so gray is 0). The color tells pieces of similar
+    lightness apart (red and green), and pieces from squares as light or dark as they are."""
+    lab = cv2.cvtColor(warped, cv2.COLOR_BGR2LAB).astype(np.float32)
     margin = int(CELL * (1 - PATCH_FRACTION) / 2)
-    feats = np.zeros((64, 2), dtype=np.float32)
+    feats = np.zeros((64, 4), dtype=np.float32)
     for i in range(64):
         x0, y0, x1, y1 = square_rect(i)
-        patch = lightness[y0 + margin:y1 - margin, x0 + margin:x1 - margin]
-        feats[i] = (patch.mean(), patch.std())
+        patch = lab[y0 + margin:y1 - margin, x0 + margin:x1 - margin]
+        lightness = patch[:, :, 0]
+        feats[i] = (lightness.mean(), lightness.std(),
+                    patch[:, :, 1].mean() - 128, patch[:, :, 2].mean() - 128)
     return feats
 
 
@@ -105,23 +137,42 @@ def match_lighting(feats, frame, calib):
     matched = feats.copy()
     matched[:, 0] = black0 + (feats[:, 0] - black) * gain  # mean
     matched[:, 1] = feats[:, 1] * gain                       # spread
-    return matched
+    return matched                                           # the color stays as it is
 
 
-def _orientation_ok(feats):
+def _orientation_ok(feats, pieces=DEFAULT_PIECES):
     """Quick checks that the warped board could be the starting position the right way round.
 
     - empty dark squares must be darker than empty light squares (catches 90° turns and the
       mirror images that swap the square colors)
-    - ranks 1-2 (white pieces) must be brighter than ranks 7-8 (catches 180° turns)
+    - ranks 1-2 must hold White's pieces, ranks 7-8 Black's (catches 180° turns). White and black
+      pieces are told apart by lightness (`pieces` says which set is the lighter one). With a
+      colored set, by color: ranks 1-2 must be clearly closer to White's color, and 7-8 to
+      Black's, than the other way round, and each colored side must clearly lean toward its
+      color (white and black pieces with red and blue set must fail, also on a colored board).
     Mirror images along a diagonal pass both; calibrate_from_frame() rules them out.
     """
     empty = [i for i in range(64) if START_OCC[i] == "."]
     dark = np.mean([feats[i, 0] for i in empty if is_dark_square(i)])
     light = np.mean([feats[i, 0] for i in empty if not is_dark_square(i)])
-    white = np.mean([feats[i, 0] for i in range(64) if START_OCC[i] == "W"])
-    black = np.mean([feats[i, 0] for i in range(64) if START_OCC[i] == "B"])
-    return dark < light and white > black
+    if not dark < light:
+        return False
+    near = [i for i in range(64) if START_OCC[i] == "W"]   # ranks 1-2
+    far = [i for i in range(64) if START_OCC[i] == "B"]    # ranks 7-8
+    white, black = pieces
+    if white in NEUTRAL and black in NEUTRAL:
+        near_l, far_l = np.mean(feats[near, 0]), np.mean(feats[far, 0])
+        return near_l > far_l if white == "white" else near_l < far_l
+    near_ab, far_ab = feats[near, 2:].mean(axis=0), feats[far, 2:].mean(axis=0)
+    want_w, want_b = np.array(PIECE_COLORS[white], float), np.array(PIECE_COLORS[black], float)
+    this_way = np.linalg.norm(near_ab - want_w) + np.linalg.norm(far_ab - want_b)
+    other_way = np.linalg.norm(near_ab - want_b) + np.linalg.norm(far_ab - want_w)
+    if other_way - this_way < MIN_COLOR_MARGIN:
+        return False
+    for side_ab, want, name in ((near_ab, want_w, white), (far_ab, want_b, black)):
+        if name not in NEUTRAL and np.dot(side_ab, want / np.linalg.norm(want)) < MIN_COLOR_LEAN:
+            return False
+    return True
 
 
 def _scatter(feats, centroids):
@@ -143,8 +194,11 @@ def _corner_orders(corners):
             yield order[shift:] + order[:shift]
 
 
-def calibrate_from_frame(frame, corners_px, markers_px=None):
+def calibrate_from_frame(frame, corners_px, markers_px=None, pieces=DEFAULT_PIECES):
     """Fit a calibration from one frame of the board in the starting position.
+
+    `pieces` is (White's color, Black's color) from the config: which side is White is told by
+    them (section 1.6).
 
     `markers_px` (in ARUCO_IDS order, None for a marker not seen; None altogether with manual
     corners) is kept with their black and white lightness now, for match_lighting() on later frames.
@@ -159,7 +213,7 @@ def calibrate_from_frame(frame, corners_px, markers_px=None):
     best = None
     for order in _corner_orders(corners):
         feats = square_features(warp_board(frame, order))
-        if not _orientation_ok(feats):
+        if not _orientation_ok(feats, pieces):
             continue
         centroids = fit_centroids(feats)
         scatter = _scatter(feats, centroids)

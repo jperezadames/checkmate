@@ -9,6 +9,7 @@ and when the board is still, and the game loop works out the move.
 import base64
 import json
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import chess
@@ -39,14 +40,23 @@ SQUARES = [chess.square_name(i) for i in range(64)]  # a1, b1, ..., h8: the occu
 _EXAMPLE = dict(obstructed=False, **dict(zip(SQUARES, occupancy_from_fen(
     "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4"))))
 
-PROMPT = f"""You read a chessboard for a chess robot. The picture is taken from straight above and
+def _piece(color):
+    """How the prompt names a side's pieces."""
+    return {"white": "a white (light-colored) piece", "black": "a black (dark-colored) piece"}.get(
+        color, f"a {color} piece")
+
+
+def make_prompt(white="white", black="black"):
+    """The instructions for the model; `white` and `black` are the two sides' piece colors
+    (camera.white_pieces, camera.black_pieces)."""
+    return f"""You read a chessboard for a chess robot. The picture is taken from straight above and
 straightened: the board is a square with a grid drawn on it, and every square has its name
 (a1 to h8) in a small black label in its top-left corner. The edge of every square is grayed
 out: judge each square by its clear middle.
 
 For every square, say what stands on it:
-  "W"  a white (light-colored) piece
-  "B"  a black (dark-colored) piece
+  "W"  {_piece(white)}
+  "B"  {_piece(black)}
   "."  nothing
 Rules:
 - A piece belongs to the square its base stands on. Tall pieces near the edges lean outward in
@@ -57,6 +67,9 @@ Rules:
 Answer in json only, with "obstructed" and all 64 squares. This example shows the format, not
 the board in the picture:
 {json.dumps(_EXAMPLE, separators=(",", ":"))}"""
+
+
+PROMPT = make_prompt()  # white and black pieces
 
 # What the model may write for a square, lowercased -> the occupancy character.
 VALUES = {"w": "W", "white": "W", "b": "B", "black": "B", ".": ".", "": ".", "-": ".", "empty": "."}
@@ -96,10 +109,11 @@ def _names(squares, limit=8):
     return ", ".join(squares[:limit]) + (", ..." if len(squares) > limit else "")
 
 
-def parse_answer(text):
+def parse_answer(text, values=VALUES):
     """The model's answer -> ({"occupancy", "obstructed"}, None), or (None, what was wrong).
 
     JSON mode only promises valid JSON (or blank content), not this format, so it is checked here.
+    `values` maps what may be written for a square (lowercased) to its occupancy character.
     """
     if not text or not text.strip():
         return None, "it was empty"
@@ -112,7 +126,7 @@ def parse_answer(text):
     data = {str(key).strip().lower(): value for key, value in data.items()}
     missing = [s for s in SQUARES if s not in data]
     unreadable = [s for s in SQUARES if s in data and
-                  (not isinstance(data[s], str) or data[s].strip().lower() not in VALUES)]
+                  (not isinstance(data[s], str) or data[s].strip().lower() not in values)]
     if missing or unreadable:
         wrong = ([f"missing {_names(missing)}"] if missing else []) + \
                 ([f"unreadable {_names(unreadable)}"] if unreadable else [])
@@ -120,7 +134,7 @@ def parse_answer(text):
     obstructed = data.get("obstructed", False)
     if isinstance(obstructed, str):
         obstructed = obstructed.strip().lower() == "true"
-    occupancy = "".join(VALUES[data[s].strip().lower()] for s in SQUARES)
+    occupancy = "".join(values[data[s].strip().lower()] for s in SQUARES)
     return {"occupancy": occupancy, "obstructed": bool(obstructed)}, None
 
 
@@ -140,7 +154,10 @@ class DeepSeekReader:
     answer that is still unusable after the retries is AI_BAD_ANSWER.
     """
 
-    def __init__(self, config: dict, client=None):
+    def __init__(self, config: dict, client=None, pieces=("white", "black")):
+        self.prompt = make_prompt(*pieces)
+        # The colors' names count too: an answer of "red" for a square is White's piece.
+        self.values = {**VALUES, pieces[0]: "W", pieces[1]: "B"}
         self.model = config.get("model", "deepseek-flash")
         self.base_url = config.get("base_url", "https://api.deepseek.com")
         self.thinking = bool(config.get("thinking", False))
@@ -177,7 +194,7 @@ class DeepSeekReader:
             try:
                 response = client.chat.completions.create(
                     model=self.model,
-                    messages=[{"role": "system", "content": PROMPT},
+                    messages=[{"role": "system", "content": self.prompt},
                               {"role": "user", "content": [image, {"type": "text", "text": ask}]}],
                     response_format={"type": "json_object"},
                     temperature=self.temperature if attempt == 0 else self.retry_temperature,
@@ -190,7 +207,7 @@ class DeepSeekReader:
             if choice.finish_reason == "length":
                 problem = "it was cut off"
                 continue
-            result, problem = parse_answer(choice.message.content)
+            result, problem = parse_answer(choice.message.content, self.values)
             if result is not None:
                 return {"ok": True, **result}
         return err("AI_BAD_ANSWER", f"no usable answer in {1 + self.retries} tries: {problem}")
@@ -205,11 +222,15 @@ class AiClassifier:
     stable, so the game loop waits, as it does while a hand is over the board.
     """
 
-    def __init__(self, reader, retry_s=2.0, give_up_s=15.0, pool=None):
+    def __init__(self, reader, retry_s=2.0, give_up_s=15.0, pool=None, log=None):
         self.reader = reader
         self.retry_s = retry_s        # after a failed read
         self.give_up_s = give_up_s    # reads failing this long: problem() says so
         self._pool = pool             # tests pass their own; otherwise made on the first read
+        # One line per read in the server's terminal: when it was sent, how long it took, what
+        # changed, or why it was dropped or failed. Tests pass a list's append.
+        self._log = log or (lambda line: print(line, flush=True))
+        self._reads = 0               # reads asked for since the server started
         self.reset()
 
     def reset(self):
@@ -221,7 +242,7 @@ class AiClassifier:
         self._epoch = 0               # one more for every frame with motion
         self._read_epoch = None       # the still period the last good read belongs to
         self._blocked_epoch = None    # still period with a hand in the picture: wait for motion
-        self._pending = None          # (future, epoch, board) of the read in flight
+        self._pending = None          # (future, epoch, board, number) of the read in flight
         self._retry_at = 0.0
         self._failing_since = None
 
@@ -248,10 +269,15 @@ class AiClassifier:
             return self.occupancy, False
         if self._ref is not None and max_square_diff(board, self._ref) <= MOTION_THRESHOLD:
             self._read_epoch = self._epoch  # a hand came and went, nothing on the board changed
+            self._log("[ai] the board looks as it did at the last read: not read again")
             return self.occupancy, True
         if self._pool is None:
             self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="camera-ai")
-        self._pending = (self._pool.submit(self._read, frame.copy(), corners_px), self._epoch, board)
+        self._reads += 1
+        why = "first read" if self.occupancy is None else "the board is still and changed"
+        self._log(f"[ai] read #{self._reads} sent ({why})")
+        self._pending = (self._pool.submit(self._read, frame.copy(), corners_px), self._epoch, board,
+                         self._reads)
         return self.occupancy, False
 
     def problem(self, now):
@@ -261,29 +287,47 @@ class AiClassifier:
         return None
 
     def _read(self, frame, corners_px):
+        """Runs in the worker thread: (result, seconds it took)."""
+        start = time.monotonic()
         try:
             self.last_picture = annotate(frame, corners_px)
-            return self.reader.read(self.last_picture)
+            res = self.reader.read(self.last_picture)
         except Exception as e:
-            return err("AI_UNAVAILABLE", f"{type(e).__name__}: {e}")
+            res = err("AI_UNAVAILABLE", f"{type(e).__name__}: {e}")
+        return res, time.monotonic() - start
 
     def _collect(self, now):
         """Take the answer of the read in flight, if it is done."""
         if self._pending is None or not self._pending[0].done():
             return
-        future, epoch, board = self._pending
+        future, epoch, board, number = self._pending
         self._pending = None
-        res = future.result()
+        res, took = future.result()
+        head = f"[ai] read #{number}"
         if not res["ok"]:
             self.last_error = res["message"]
             if self._failing_since is None:
                 self._failing_since = now
             self._retry_at = now + self.retry_s
+            self._log(f"{head} failed after {took:.1f} s ({res['error']}: {res['message']}); "
+                      f"trying again in {self.retry_s:g} s")
             return
         self._failing_since = self.last_error = None
         if epoch != self._epoch:
-            return  # something moved while it was read: read again once it is still
+            # something moved while it was read: read again once it is still
+            self._log(f"{head} dropped after {took:.1f} s: the board moved while it was read")
+            return
         if res["obstructed"]:
             self._blocked_epoch = epoch
+            self._log(f"{head} after {took:.1f} s: something covers the board; waiting for it to move")
             return
+        self._log(f"{head} done in {took:.1f} s: {_changes(self.occupancy, res['occupancy'])}")
         self.occupancy, self._ref, self._read_epoch = res["occupancy"], board, epoch
+
+
+def _changes(before, after):
+    """What a read found, for the log: the squares that changed since the read before."""
+    if before is None:
+        return f"{sum(c != '.' for c in after)} pieces on the board"
+    changed = [f"{SQUARES[i]} {before[i]}->{after[i]}" for i in range(64) if before[i] != after[i]]
+    return "changed " + ", ".join(changed) if changed else "nothing changed"

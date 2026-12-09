@@ -152,6 +152,21 @@ Existing calibration is adjusted in memory, preserving its square mapping; flipp
 does not require recalibration. Saved calibration and `manual_corners` stay in the camera's
 native, unflipped sensor coordinates. Set the option back to `false` to undo the flip.
 
+**Piece colors:** set `camera.white_pieces` and `camera.black_pieces` to the colors of the two
+sets (`config.json` has red for White and blue for Black; white and black pieces need `"white"`
+and `"black"`). Calibration uses them to tell which side White sits on, and the AI is told which
+color is which. Calibrate again after changing them, or after updating from a version that
+didn't measure the color (its `calibration.json` is ignored).
+
+**Which camera:** `camera.device_index` `"auto"` opens the first USB camera, whichever
+`/dev/videoN` it got after being plugged in again or a restart. The server prints the one it
+opened: `[camera] opened /dev/video1`.
+
+**What the AI read:** with `classifier` `"ai"`, the server's terminal shows each read, e.g.
+`[ai] read #3 sent (the board is still and changed)` and `[ai] read #3 done in 2.1 s: changed
+e2 W->., e4 .->W`, or why a read was dropped or failed; each move seen is printed with what read
+the board: `[game] move e2e4 seen on the board (read by ai)`.
+
 **Check the devices:**
 
 ```bash
