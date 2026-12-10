@@ -158,6 +158,7 @@ One file, one section per module. Each module only reads its own section.
     "black_pieces": "blue",
     "calibration_file": "calibration.json",
     "stable_time_s": 0.5,
+    "board_inset": 0.41,
     "manual_corners": null,
     "classifier": "opencv",
     "ai": {"model": "deepseek-flash", "thinking": false, "temperature": 0, "retry_temperature": 0.5,
@@ -192,6 +193,8 @@ One file, one section per module. Each module only reads its own section.
 `camera.calibration_file`: a relative path is relative to the repo root.
 `camera.flip_horizontal`: boolean, default `false`. When `true`, captured images are reflected left-to-right before previewing or processing them. Saved calibration and `manual_corners` remain in native, unflipped sensor coordinates; the camera reflects their points in memory so toggling the option preserves square identities. Restart to apply a config change; no recalibration is needed solely for the flip. ArUco detection also tries the native frame when a software flip mirrors the marker codes.
 `camera.classifier`: `"opencv"` tells empty, white and black squares apart by their colors; `"ai"` has a vision model read them (2.8). This is the one the server starts with; `set_classifier` (5.5) switches it while running, until the next restart. `camera.ai` is only read with `"ai"`; the API key comes from the environment variable `DEEPSEEK_API_KEY`, or else from the git-ignored `.env` file in the repo root, never from this file.
+`camera.board_inset`: how far in from the markers' corners the 8×8 squares start, in squares (the width of a border around the squares divided by a square's side), from 0 to under 2, default `0`. The markers sit at the board's outer edge; calibration moves the corners they give this far in, in perspective, before warping. The current board has a 0.325" border and 0.794" squares: `0.41`. It is a proportion of the board, so it stays the same with another camera, resolution or distance; change it only when the board is reprinted. Not applied to `manual_corners`, which are the squares' corners.
+
 `camera.manual_corners`: `null` to find the board with 4 ArUco markers (`DICT_4X4_50`, ids 0, 1, 2, 3, one just outside each board corner in any order, its sides along the board's edges; print them with `scripts/camera/make_aruco_markers.py`; calibration needs at least 3 of them in view: with all 4 their inner corners are the board corners, with 3 the 4th corner is worked out from where the 3 markers' corners are), or 4 `[x, y]` frame pixels of the board corners, in any order, to use instead of markers. Calibration decides which corner is a1 from the pieces (2.2).
 
 ---

@@ -178,17 +178,37 @@ def board_corners_from_three(markers):
     return [[float(x), float(y)] for x, y in cv2.perspectiveTransform(board, H).reshape(4, 2)]
 
 
-def corners_from_markers(found):
+def inset_corners(corners, inset):
+    """The 4 corners moved `inset` squares in along both board edges, in perspective: from the
+    corners where the markers sit (the board's outer edge) to those of the 8x8 squares inside a
+    border (camera.board_inset). Returned in order around the board."""
+    if not inset:
+        return corners
+    cx, cy = np.mean(corners, axis=0)
+    around = sorted(corners, key=lambda p: np.arctan2(p[1] - cy, p[0] - cx))
+    size = 8 + 2 * inset   # the outer edge, in squares
+    H = cv2.getPerspectiveTransform(np.float32([[0, 0], [size, 0], [size, size], [0, size]]),
+                                    np.float32(around))
+    inner = np.float32([[[inset, inset]], [[size - inset, inset]], [[size - inset, size - inset]],
+                        [[inset, size - inset]]])
+    return [[float(x), float(y)] for x, y in cv2.perspectiveTransform(inner, H).reshape(4, 2)]
+
+
+def corners_from_markers(found, inset=0.0):
     """(board corners, markers) from find_markers(): with all 4 markers, their inner corners
-    (board_corners()); with 3, board_corners_from_three(). `markers` is in ARUCO_IDS order, None
-    for a marker not seen, for marker_levels(). (None, None) if that doesn't give the board.
+    (board_corners()); with 3, board_corners_from_three(). `inset` (camera.board_inset) moves them
+    that many squares in, past a border around the squares (inset_corners()). `markers` is in
+    ARUCO_IDS order, None for a marker not seen, for marker_levels(). (None, None) if that doesn't
+    give the board.
     """
     if len(found) < MIN_MARKERS:
         return None, None
     markers = [found.get(i) for i in ARUCO_IDS.values()]
     seen = [m for m in markers if m is not None]
     corners = board_corners(seen) if len(seen) == 4 else board_corners_from_three(seen)
-    return (corners, markers) if corners is not None else (None, None)
+    if corners is None:
+        return None, None
+    return inset_corners(corners, inset), markers
 
 
 def marker_levels(frame, markers):

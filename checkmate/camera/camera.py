@@ -50,6 +50,11 @@ class Camera:
             raise ValueError("camera.flip_horizontal must be true or false")
         # A relative path is relative to the repo root, like config.json.
         self.calibration_file = REPO_ROOT / config.get("calibration_file", "calibration.json")
+        # How far in from the markers' corners the squares start: the width of the board's border,
+        # in squares (section 1.6).
+        self.board_inset = float(config.get("board_inset", 0.0))
+        if not 0 <= self.board_inset < 2:
+            raise ValueError("camera.board_inset must be a number of squares from 0 to 2")
         self.manual_corners = config.get("manual_corners")
         if self.manual_corners is not None and len(self.manual_corners) != 4:
             raise ValueError("camera.manual_corners must be the 4 board corners as [x, y] points")
@@ -149,7 +154,7 @@ class Camera:
                 if len(found) < MIN_MARKERS:
                     return err("CALIBRATION_FAILED",
                                f"found {len(found)} of the 4 ArUco markers (ids 0-3); at least {MIN_MARKERS} are needed")
-                corners, markers = corners_from_markers(found)
+                corners, markers = corners_from_markers(found, self.board_inset)
                 if corners is None:
                     return err("CALIBRATION_FAILED",
                                "the 3 ArUco markers found don't sit just outside 3 corners of the board")

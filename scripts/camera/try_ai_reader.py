@@ -27,14 +27,14 @@ from checkmate.camera.vision import calibrate_from_frame  # noqa: E402
 from checkmate.config import DEFAULT_PATH, REPO_ROOT, load_config  # noqa: E402
 
 
-def board_corners_in(photo, calibration_file, pieces):
+def board_corners_in(photo, calibration_file, pieces, inset):
     h, w = photo.shape[:2]
     if calibration_file.exists():
         calib = json.loads(calibration_file.read_text())
         if calib.get("frame_size") == [w, h]:
             return calib["corners_px"], f"from {calibration_file.name}"
     found = find_markers(photo)
-    corners, markers = corners_from_markers(found)
+    corners, markers = corners_from_markers(found, inset)
     if corners is None:
         sys.exit(f"no calibration file for this photo size, and {len(found)} of the 4 ArUco markers "
                  "found (at least 3 needed, just outside the board's corners)")
@@ -55,7 +55,7 @@ def main():
     calibration = Path(sys.argv[2]) if len(sys.argv) > 2 else REPO_ROOT / config.get("calibration_file", "calibration.json")
 
     pieces = (config.get("white_pieces", "white"), config.get("black_pieces", "black"))
-    corners, where = board_corners_in(photo, calibration, pieces)
+    corners, where = board_corners_in(photo, calibration, pieces, float(config.get("board_inset", 0.0)))
     jpeg = annotate(photo, corners)
     sent = photo_path.with_name(photo_path.stem + "_ai.jpg")
     sent.write_bytes(jpeg)

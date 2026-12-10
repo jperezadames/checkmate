@@ -159,6 +159,16 @@ def test_corners_from_markers_needs_3():
     assert corners_from_markers(found) == (None, None)
 
 
+@pytest.mark.parametrize("missing", [(), ("a8",)])
+def test_board_inset_skips_a_border_around_the_squares(missing):
+    """Markers at the outer edge of a border 0.4 squares wide: the squares start that far in."""
+    frame = render(START_OCC, rim=0.4, missing=missing)
+    corners, markers = corners_from_markers(find_markers(frame), inset=0.4)
+    calib = calibrate_from_frame(frame, corners, markers)
+    assert calib["occupancy"] == START_OCC
+    assert _close(calib["corners_px"], expected_corners(), tol=3.0)
+
+
 @pytest.mark.parametrize("missing", CORNERS)
 def test_calibrate_with_3_markers(missing):
     frame = render(START_OCC, missing=[missing])

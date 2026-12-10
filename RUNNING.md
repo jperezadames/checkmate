@@ -152,6 +152,8 @@ Existing calibration is adjusted in memory, preserving its square mapping; flipp
 does not require recalibration. Saved calibration and `manual_corners` stay in the camera's
 native, unflipped sensor coordinates. Set the option back to `false` to undo the flip.
 
+**Board border:** the markers sit at the board's outer edge, outside its border. Set `camera.board_inset` to the border's width divided by a square's side (now 0.325" / 0.794" = `0.41`). It doesn't depend on the camera; change it only when the board is reprinted, then calibrate again.
+
 **Piece colors:** set `camera.white_pieces` and `camera.black_pieces` to the colors of the two
 sets (`config.json` has red for White and blue for Black; white and black pieces need `"white"`
 and `"black"`). Calibration uses them to tell which side White sits on, and the AI is told which

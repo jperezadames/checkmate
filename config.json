@@ -9,6 +9,7 @@
     "black_pieces": "blue",
     "calibration_file": "calibration.json",
     "stable_time_s": 0.5,
+    "board_inset": 0.41,
     "manual_corners": null,
     "classifier": "opencv",
     "ai": {

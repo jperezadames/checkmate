@@ -246,6 +246,20 @@ def test_camera_bad_config():
         Camera({"backend": "nope"})
     with pytest.raises(ValueError):
         Camera({"backend": "v4l2", "classifier": "magic"})
+    for inset in (-0.1, 2, "wide"):
+        with pytest.raises(ValueError):
+            Camera({"backend": "v4l2", "board_inset": inset})
+
+
+def test_camera_calibrates_inside_the_board_border(config):
+    _FakeSource.frame = render(START_OCC, rim=0.41)
+    cam = Camera({**config, "board_inset": 0.41})
+    cam.start()
+    _wait_for(lambda: cam.get_debug_image())
+    r = cam.calibrate()
+    assert r["ok"] and r["occupancy"] == START_OCC
+    _stable_obs(cam, START_OCC)
+    cam.close()
 
 
 class _FakeAiReader:

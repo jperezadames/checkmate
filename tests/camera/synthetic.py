@@ -40,16 +40,21 @@ def expected_corners():
     return cv2.perspectiveTransform(pts, _canvas_to_frame_matrix()).reshape(4, 2).tolist()
 
 
-def render(occupancy, markers=True, hand=False, light=1.0, glare=0, missing=(), colors=None):
+def render(occupancy, markers=True, hand=False, light=1.0, glare=0, missing=(), colors=None, rim=0.0):
     """Camera frame of the board. `hand` adds a hand-sized blob over e2-e3 (about 1.5 squares).
     `missing` lists board corners ("a1", ...) left without their marker. `colors` replaces the
-    squares' ("light", "dark") and the pieces' ("white", "black": solid discs) BGR colors.
+    squares' ("light", "dark") and the pieces' ("white", "black": solid discs) BGR colors. `rim`
+    adds a light border this many squares wide around the squares, the markers outside it.
 
     `light` scales the brightness of everything on the board (a dimmer room), `glare` adds to it
     (a washed-out picture).
     """
     canvas = np.full((CANVAS, CANVAS, 3), 255, np.uint8)
     colors = colors or {}
+    border = round(rim * SQ)
+    if border:
+        cv2.rectangle(canvas, (MARGIN - border, MARGIN - border),
+                      (MARGIN + BOARD + border - 1, MARGIN + BOARD + border - 1), (215, 215, 215), -1)
     for i in range(64):
         file, rank = i % 8, i // 8
         x0, y0 = MARGIN + file * SQ, MARGIN + (7 - rank) * SQ
@@ -71,7 +76,7 @@ def render(occupancy, markers=True, hand=False, light=1.0, glare=0, missing=(), 
         cv2.ellipse(canvas, center, (SQ // 2, SQ * 3 // 4), 0, 0, 360, SKIN, -1)
 
     if markers:
-        lo, hi = MARGIN - MARKER, MARGIN + BOARD
+        lo, hi = MARGIN - MARKER - border, MARGIN + BOARD + border
         # a1 bottom-left, h1 bottom-right, h8 top-right, a8 top-left
         positions = {"a1": (lo, hi), "h1": (hi, hi), "h8": (hi, lo), "a8": (lo, lo)}
         for corner, marker_id in ARUCO_IDS.items():
