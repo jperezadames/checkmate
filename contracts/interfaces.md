@@ -166,7 +166,7 @@ One file, one section per module. Each module only reads its own section.
   },
   "engine": {
     "stockfish_path": "/usr/games/stockfish",
-    "threads": 2,
+    "threads": 1,
     "hash_mb": 64,
     "think_time_s": 1.0
   },

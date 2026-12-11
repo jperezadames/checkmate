@@ -49,7 +49,8 @@ class GameEngine(BaseChessGame):
         try:
             engine = chess.engine.SimpleEngine.popen_uci(path)
             engine.configure({
-                "Threads": int(self._config.get("threads", 2)),
+                # 1 is plenty within think_time_s, and a second core only heats the Pi
+                "Threads": int(self._config.get("threads", 1)),
                 "Hash": int(self._config.get("hash_mb", 64)),
             })
         except Exception as e:

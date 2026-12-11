@@ -12,7 +12,7 @@ from checkmate.camera.aruco import MIN_MARKERS, corners_from_markers, find_marke
 from checkmate.camera.calibration import load_calibration, mirror_calibration, save_calibration
 from checkmate.camera.motion import MotionDetector, shrink
 from checkmate.camera.vision import (analyze_frame, calibrate_from_frame, check_pieces, draw_debug,
-                                     recalibrate_from_frame)
+                                     recalibrate_from_frame, warp_board)
 from checkmate.config import REPO_ROOT
 from checkmate.errors import err
 
@@ -23,6 +23,10 @@ FRAME_TIMEOUT_S = 2.0
 # What tells empty, white and black squares apart (section 2.8).
 CLASSIFIERS = ("opencv", "ai")
 
+
+# The occupancy shown before the model's first read (with "ai" the colors aren't classified);
+# `stable` is false until then, so the game loop doesn't use it.
+NOTHING_READ = "." * 64
 
 def _frame_size(frame):
     h, w = frame.shape[:2]
@@ -264,23 +268,31 @@ class Camera:
             with self._lock:
                 self._frame, self._frame_ts = frame, ts
                 calib = self._calib
+                reading_with_ai = self._ai is not None
             if calib is None or _frame_size(frame) != calib["frame_size"]:
                 continue
 
             try:
-                warped, occupancy, low_confidence = analyze_frame(frame, calib)
+                if reading_with_ai:
+                    # The model's read replaces the color classification, so don't compute it:
+                    # only the straightened board, for the motion check (less work for the Pi).
+                    warped, occupancy, low_confidence = warp_board(frame, calib["corners_px"]), None, []
+                else:
+                    warped, occupancy, low_confidence = analyze_frame(frame, calib)
             except Exception:
                 continue
 
             with self._lock:
                 if self._calib is not calib:  # recalibrated while this frame was analyzed
                     continue
+                if occupancy is None and self._ai is None:
+                    continue  # switched to "opencv" while this frame was straightened
                 stable = self._motion.update(warped, ts)
                 if self._ai is not None:
                     # The model's read replaces the color classification; until it has read the
                     # board as it is now, the observation isn't stable.
                     read, current = self._ai.update(frame, calib["corners_px"], shrink(warped), stable, ts)
-                    occupancy = read or occupancy
+                    occupancy = read or occupancy or NOTHING_READ
                     stable, low_confidence = stable and current, []
                 self._seq += 1
                 self._warped = warped
