@@ -250,12 +250,16 @@ class GameLoop:
         came_from = self.phase
         self.phase = "calibrating"
         self.publish()  # calibrate() blocks for up to 5 s
-        res = self.camera.calibrate()
+        if came_from in ("human_turn", "engine_move_pending"):
+            res = self._calibrate_mid_game(came_from)
+        else:
+            res = self.camera.calibrate()
         self.phase = came_from
         if res["ok"]:
             self.calibrated = True
             self.camera_down_since = None
             self.problems.pop("camera", None)
+            self.last_occupancy = self.pending_problem = self.board_problem = None  # look afresh
             self.toast("info", "Camera calibrated")
             if self.phase == "error" and not self.problems:
                 self.phase = self.resume
@@ -263,6 +267,21 @@ class GameLoop:
             self._fail("camera", res, resume="idle")  # from error, the old resume phase stays
         else:
             self.toast("error", f"Calibration failed: {res['message']}")
+
+    def _calibrate_mid_game(self, phase):
+        """The camera was bumped mid-game: calibrate with the pieces where the game has them. While
+        the computer's move is shown, the player may have played it already: try both."""
+        positions = [self.game["fen"]]
+        if phase == "engine_move_pending" and self.engine_move:
+            board = chess.Board(self.game["fen"])
+            board.push_uci(self.engine_move["move"])
+            positions.append(board.fen())
+        res = None
+        for fen in positions:
+            res = self.camera.calibrate(occupancy=occupancy_from_fen(fen))
+            if res["ok"] or res.get("error") == "CAMERA_NOT_READY":
+                break
+        return res
 
     def _cmd_set_classifier(self, cmd):
         """Any phase but calibrating, also in the middle of a game: the phase doesn't change.

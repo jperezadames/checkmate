@@ -66,6 +66,7 @@ export default function GameScreen({ state, connected, onLeave, onNewGame, onRes
       <label className="setting-toggle"><span>Move feedback</span><input type="checkbox" checked={showFeedback} onChange={e => setShowFeedback(e.target.checked)} /></label>
       <label className="setting-toggle"><span>Flip board</span><input type="checkbox" checked={flipped} onChange={e => setFlipped(e.target.checked)} /></label>
       {onSetClassifier && <label className="setting-toggle"><span>Read the board with AI</span><input type="checkbox" checked={state.classifier === 'ai'} disabled={!connected} onChange={e => onSetClassifier(e.target.checked ? 'ai' : 'opencv')} /></label>}
+      {onCalibrate && ['human_turn', 'engine_move_pending'].includes(state.phase) && <div className="settings-recalibrate"><Button disabled={!connected} onClick={() => { setSettings(false); onCalibrate(); }}>Recalibrate camera</Button><span>Camera bumped? Put back any piece you just moved so the board matches the screen, then recalibrate.</span></div>}
       <div className="settings-game-actions"><Button className="danger-action" disabled={!canResign} onClick={() => { setSettings(false); setConfirm('resign'); }}>Resign</Button><Button onClick={() => { setSettings(false); setConfirm('leave'); }}>Leave game</Button></div>
     </Modal>}
     {confirm && <Modal title={confirm === 'resign' ? 'Resign this game?' : 'Leave this game?'} onClose={() => setConfirm(null)}>

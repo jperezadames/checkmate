@@ -21,7 +21,7 @@ class FakeCamera:
         self.started = True
         return {"ok": True, "calibrated": True}
 
-    def calibrate(self) -> dict:
+    def calibrate(self, occupancy=None) -> dict:
         return {
             "ok": True,
             "corners_px": [[0, 720], [1280, 720], [1280, 0], [0, 0]],

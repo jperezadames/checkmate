@@ -97,6 +97,8 @@
 .setting-toggle { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 48px; font-size: 14px; }
 .setting-toggle input { width: 20px; height: 20px; accent-color: var(--green); }
 .settings-game-actions { padding-top: 18px; margin-top: 12px; border-top: 1px solid var(--line); }
+.settings-recalibrate { display: flex; flex-direction: column; gap: 6px; padding-top: 12px; }
+.settings-recalibrate span { font-size: 12px; color: var(--muted, #9aa39a); }
 .button:disabled { opacity: .45; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .game-setup { height: 100%; min-height: 480px; padding: 20px 36px; background: var(--screen); display: flex; flex-direction: column; gap: 18px; }

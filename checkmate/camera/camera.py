@@ -11,7 +11,8 @@ from checkmate.camera.ai_reader import (API_KEY_ENV, DEFAULT_SAVE_DIR, LIGHTS_SE
 from checkmate.camera.aruco import MIN_MARKERS, corners_from_markers, find_markers
 from checkmate.camera.calibration import load_calibration, mirror_calibration, save_calibration
 from checkmate.camera.motion import MotionDetector, shrink
-from checkmate.camera.vision import analyze_frame, calibrate_from_frame, check_pieces, draw_debug
+from checkmate.camera.vision import (analyze_frame, calibrate_from_frame, check_pieces, draw_debug,
+                                     recalibrate_from_frame)
 from checkmate.config import REPO_ROOT
 from checkmate.errors import err
 
@@ -152,13 +153,18 @@ class Camera:
 
     # -- calibration ------------------------------------------------------
 
-    def calibrate(self) -> dict:
+    def calibrate(self, occupancy=None) -> dict:
+        """Calibrate in the starting position; or mid-game with the pieces where the game says
+        (`occupancy`, section 1.2), after the camera was bumped: a1 stays the corner it was."""
         try:
             with self._lock:
                 frame = self._frame
+                previous = self._calib
                 fresh = self._thread is not None and frame is not None and not _stale(self._frame_ts)
             if not fresh:
                 return err("CAMERA_NOT_READY", "no frame from the camera")
+            if occupancy is not None and previous is None:
+                return err("CALIBRATION_FAILED", "calibrate in the starting position first")
 
             if self.manual_corners is not None:
                 corners, markers = self.manual_corners, None
@@ -182,7 +188,15 @@ class Camera:
                     return err("CALIBRATION_FAILED",
                                "the 3 ArUco markers found don't sit just outside 3 corners of the board")
 
-            calib = calibrate_from_frame(frame, corners, markers, self.pieces)
+            if occupancy is not None:
+                calib = recalibrate_from_frame(frame, corners, markers, occupancy, previous)
+                if calib is None:
+                    return err("CALIBRATION_FAILED",
+                               "the board doesn't match the game, or the camera moved too far: put the "
+                               "pieces as on the screen, or start a new game and calibrate in the "
+                               "starting position")
+            else:
+                calib = calibrate_from_frame(frame, corners, markers, self.pieces)
             if calib is None:
                 white, black = self.pieces
                 return err("CALIBRATION_FAILED",

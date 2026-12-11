@@ -409,3 +409,30 @@ def test_calibration_failed_names_the_piece_colors(config):
     r = cam.calibrate()
     assert r["error"] == "CALIBRATION_FAILED" and "red pieces are White's" in r["message"]
     cam.close()
+
+
+def test_camera_calibrates_again_mid_game_after_a_bump(config, monkeypatch):
+    from tests.camera import synthetic
+    _FakeSource.frame = render(START_OCC)
+    cam = Camera(config)
+    cam.start()
+    _wait_for(lambda: cam.get_debug_image())
+    assert cam.calibrate()["ok"]
+    occ = occupancy_from_fen(AFTER_E4)
+    monkeypatch.setattr(synthetic, "CANVAS_IN_FRAME", synthetic.CANVAS_IN_FRAME + np.float32([20, 12]))
+    _FakeSource.frame = synthetic.render(occ)
+    time.sleep(0.3)
+    r = cam.calibrate(occupancy=occ)
+    assert r["ok"] and r["occupancy"] == occ
+    _stable_obs(cam, occ)
+    cam.close()
+
+
+def test_camera_mid_game_calibration_needs_a_first_one(config):
+    _FakeSource.frame = render(START_OCC)
+    cam = Camera(config)
+    cam.start()
+    _wait_for(lambda: cam.get_debug_image())
+    r = cam.calibrate(occupancy=START_OCC)
+    assert not r["ok"] and r["error"] == "CALIBRATION_FAILED"
+    cam.close()

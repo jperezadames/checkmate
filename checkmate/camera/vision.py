@@ -95,14 +95,21 @@ def square_features(warped):
     return feats
 
 
-def fit_centroids(feats):
-    """Class centroids from a board in the starting position, separately for light and dark squares."""
+def fit_centroids(feats, occupancy=START_OCC, fallback=None):
+    """Class centroids from a board whose occupancy is known (the starting position, or the game's
+    position mid-game), separately for light and dark squares. A class with no square on one shade
+    (late in a game: no White piece on a dark square) keeps its centroid from `fallback`."""
     centroids = {}
     for shade in ("dark", "light"):
         centroids[shade] = {}
         for cls in CLASSES:
-            idx = [i for i in range(64) if _shade(i) == shade and START_OCC[i] == cls]
-            centroids[shade][cls] = feats[idx].mean(axis=0).tolist()
+            idx = [i for i in range(64) if _shade(i) == shade and occupancy[i] == cls]
+            if idx:
+                centroids[shade][cls] = feats[idx].mean(axis=0).tolist()
+            elif fallback is not None:
+                centroids[shade][cls] = list(fallback[shade][cls])
+            else:
+                raise ValueError(f"no {cls!r} square on a {shade} square to learn its color from")
     return centroids
 
 
@@ -178,9 +185,9 @@ def _orientation_ok(feats, pieces=DEFAULT_PIECES):
     return True
 
 
-def _scatter(feats, centroids):
-    """How far the squares are from their starting-position class centroids (lower = better fit)."""
-    return sum(float(np.sum((feats[i] - centroids[_shade(i)][START_OCC[i]]) ** 2)) for i in range(64))
+def _scatter(feats, centroids, occupancy=START_OCC):
+    """How far the squares are from their class centroids (lower = better fit)."""
+    return sum(float(np.sum((feats[i] - centroids[_shade(i)][occupancy[i]]) ** 2)) for i in range(64))
 
 
 def _around_the_board(corners):
@@ -237,6 +244,41 @@ def calibrate_from_frame(frame, corners_px, markers_px=None, pieces=DEFAULT_PIEC
                       if levels else None,
         "levels": [round(levels[0], 1), round(levels[1], 1)] if levels else None,
         "occupancy": occupancy,
+        "low_confidence": low_confidence,
+    }
+
+
+def recalibrate_from_frame(frame, corners_px, markers_px, occupancy, previous):
+    """Calibrate again mid-game (the camera was bumped), with the pieces where the game says
+    (`occupancy`) instead of the starting position.
+
+    The corner closest to `previous`'s a1 is a1 again: a bump moves the board a little in the
+    picture, not round. As a check, the squares must fit `occupancy` better that way round than
+    any other; else None (moved too far, or the board isn't as the game says)."""
+    corners = _around_the_board([list(map(float, c)) for c in corners_px])
+    old = np.array(previous["corners_px"], dtype=float)
+    orders = list(_corner_orders(corners))
+    nearest = min(orders, key=lambda o: float(np.linalg.norm(np.array(o) - old, axis=1).sum()))
+    fits = []
+    for order in orders:
+        feats = square_features(warp_board(frame, order))
+        centroids = fit_centroids(feats, occupancy, fallback=previous["centroids"])
+        fits.append((_scatter(feats, centroids, occupancy), order, feats, centroids))
+    best = min(fits, key=lambda f: f[0])
+    if best[1] is not nearest:
+        return None
+    _, order, feats, centroids = best
+    occ, low_confidence = classify(feats, centroids)
+    h, w = frame.shape[:2]
+    levels = marker_levels(frame, markers_px) if markers_px is not None else None
+    return {
+        "corners_px": [[round(x, 1), round(y, 1)] for x, y in order],
+        "frame_size": [w, h],
+        "centroids": centroids,
+        "markers_px": [None if m is None else [[round(x, 1), round(y, 1)] for x, y in m] for m in markers_px]
+                      if levels else None,
+        "levels": [round(levels[0], 1), round(levels[1], 1)] if levels else None,
+        "occupancy": occ,
         "low_confidence": low_confidence,
     }
 

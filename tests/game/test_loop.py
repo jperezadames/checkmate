@@ -591,3 +591,45 @@ def test_recheck_reads_the_board_again():
     game.step({"type": "recheck"})
     assert game.camera.rereads == 2
     assert not game.of_type("toast")
+
+
+class CalibrationCamera(FakeCamera):
+    """Remembers what calibrate() was given; refuses the positions in `refuse`."""
+
+    def __init__(self):
+        super().__init__()
+        self.asked, self.refuse = [], set()
+
+    def calibrate(self, occupancy=None):
+        self.asked.append(occupancy)
+        if occupancy in self.refuse:
+            return err("CALIBRATION_FAILED", "doesn't match")
+        return super().calibrate(occupancy)
+
+
+def test_calibrate_mid_game_uses_the_games_position_and_keeps_the_phase():
+    game = Game(camera=CalibrationCamera())
+    game.start_game()
+    game.play("e2e4")
+    game.step()
+    game.step()  # the computer's move is shown
+    before = game.state["fen"]
+    state = game.step({"type": "calibrate"})
+    assert state["phase"] == "engine_move_pending" and state["fen"] == before
+    assert game.camera.asked == [occupancy_from_fen(before)]
+    assert game.of_type("toast")[-1]["text"] == "Camera calibrated"
+
+
+def test_calibrate_while_the_computers_move_is_already_played():
+    game = Game(ScriptedEngine(["e7e5"]), camera=CalibrationCamera())
+    game.start_game()
+    game.play("e2e4")
+    game.step()
+    game.step()
+    before = occupancy_from_fen(game.state["fen"])
+    game.camera.refuse = {before}  # the player already played e7e5 on the board
+    game.step({"type": "calibrate"})
+    board = chess.Board(game.state["fen"])
+    board.push_uci("e7e5")
+    assert game.camera.asked == [before, occupancy_from_fen(board.fen())]
+    assert game.of_type("toast")[-1]["text"] == "Camera calibrated"

@@ -214,8 +214,10 @@ Opens the camera and starts a background thread that reads frames continuously, 
 
 Calling `start()` again while frames are arriving does nothing. If no frame has arrived for 2 s, it closes and reopens the camera (this is what `retry` relies on, section 6).
 
-### 2.2 `Camera.calibrate() -> dict`
+### 2.2 `Camera.calibrate(occupancy=None) -> dict`
 Finds the board in the current frame (e.g. the ArUco markers on the board corners, at least 3 of the 4, or a fixed manual corner list), computes the perspective warp to a top-down 8×8 grid, works out which corner is a1, and saves everything to `calibration_file`. Takes ≤ 5 s. **The board should be in the starting position** while calibrating, so the module can check orientation: White's pieces (`camera.white_pieces`) must be on ranks 1–2. With white and black pieces, White's are the lighter ones; with a colored set, the side whose pieces are closer in color to `camera.white_pieces` is White's, and calibration fails if neither side clearly is (`CALIBRATION_FAILED` names the colors set).
+
+**Mid-game** (the camera was bumped), `occupancy` (1.2) is where the game has the pieces: the board is found the same way, the corner closest to the last calibration's a1 is a1 again, and the squares' colors are learned from `occupancy` instead of the starting position (a class missing on one shade keeps its old color). As a check, the squares must fit `occupancy` best that way round; else `CALIBRATION_FAILED` (the board isn't as the game says, or the camera moved too far: start a new game). Needs a calibration from before (`CALIBRATION_FAILED` otherwise).
 
 Output:
 ```json
@@ -684,9 +686,9 @@ curl -X POST http://127.0.0.1:8000/api/command -H 'Content-Type: application/jso
 | `idle` | no game | start screen: color (white / black / random), difficulty (slider `elo_min`–`elo_max` or presets), mode (play / practice) | `start_game`, `calibrate` |
 | `calibrating` | camera calibration running | spinner, "Put the pieces in the starting position" | none |
 | `setup_check` | game created; waiting until the physical board matches the start position | "Set up the board"; wrong squares from `board_problem` | `cancel`, `recheck` |
-| `human_turn` | waiting for the human's move | "Your move", hint button | `hint`, `resign`, `cancel`, `recheck` |
+| `human_turn` | waiting for the human's move | "Your move", hint button | `hint`, `resign`, `cancel`, `recheck`, `calibrate` |
 | `engine_thinking` | Stockfish is computing | "Bot's turn — thinking…" with spinner | `resign`, `cancel` |
-| `engine_move_pending` | LEDs show the computer's move; waiting for the human to play it on the board | "Bot's turn — play the bot's move"; `engine_move` big and clear (SAN + from→to, rook for castling, removed pawn for en passant, new piece for promotion) | `resign`, `cancel`, `recheck` |
+| `engine_move_pending` | LEDs show the computer's move; waiting for the human to play it on the board | "Bot's turn — play the bot's move"; `engine_move` big and clear (SAN + from→to, rook for castling, removed pawn for en passant, new piece for promotion) | `resign`, `cancel`, `recheck`, `calibrate` |
 | `promotion_choice` | human promoted a pawn; camera can't tell which piece | Q / R / B / N buttons | `promote`, `cancel` |
 | `game_over` | game ended | `result`, `termination`, move list | `start_game`, `cancel` |
 | `error` | camera or engine failed | `message`, `devices` | `retry`, `calibrate`, `cancel` |
@@ -706,7 +708,7 @@ The main instruction follows `phase`, not a UI timer or locally predicted move. 
 | `promote` | `piece`: `"q"`/`"r"`/`"b"`/`"n"` | answer in `promotion_choice` |
 | `resign` | none | human resigns → `game_over` |
 | `cancel` | none | abandon the current game → `idle` |
-| `calibrate` | none | run camera calibration → `calibrating` → `idle` |
+| `calibrate` | none | run camera calibration → `calibrating` → back to the phase it came from. In `human_turn` and `engine_move_pending` it calibrates with the game's position (`Camera.calibrate(occupancy)`, 2.2): the pieces must be as on the screen; in `engine_move_pending` the computer's move may be played already or not. UI: **Recalibrate camera** in the game settings |
 | `retry` | none | in `error`: restart the failed device and continue |
 | `recheck` | none | while `board_problem` is shown (`setup_check`, `human_turn`, `engine_move_pending`): the player says the board is right; the camera reads it again (`Camera.reread()`), and it is checked again even if it reads the same |
 | `set_classifier` | `classifier`: `"opencv"`/`"ai"` | switch how the camera reads the squares (`Camera.set_classifier`, 2.4), also mid-game; a toast says it switched or why not (no `DEEPSEEK_API_KEY`); `state.classifier` follows |

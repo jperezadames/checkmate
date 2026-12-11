@@ -311,3 +311,38 @@ def test_check_pieces():
         check_pieces("red", "red")
     with pytest.raises(ValueError, match="one of"):
         check_pieces("crimson", "blue")
+
+
+# -- calibrating again mid-game ------------------------------------------------------------------
+
+MID_GAME = "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4"
+
+
+def _bumped(monkeypatch, shift):
+    """The camera knocked: the board lands `shift` pixels further in the frame."""
+    monkeypatch.setattr(synthetic, "CANVAS_IN_FRAME", synthetic.CANVAS_IN_FRAME + np.float32(shift))
+
+
+def test_recalibrate_mid_game_after_a_bump(monkeypatch):
+    from checkmate.camera.vision import recalibrate_from_frame
+    first = render(START_OCC)
+    previous = calibrate_from_frame(first, *corners_from_markers(find_markers(first)))
+    occ = occupancy_from_fen(MID_GAME)
+    _bumped(monkeypatch, [25, -15])
+    frame = render(occ)
+    calib = recalibrate_from_frame(frame, *corners_from_markers(find_markers(frame)), occ, previous)
+    assert calib["occupancy"] == occ
+    assert _close(calib["corners_px"], expected_corners(), tol=3.0)   # a1 is still a1
+    _, seen, _ = analyze_frame(frame, calib)
+    assert seen == occ
+
+
+def test_recalibrate_refuses_a_board_that_isnt_the_games(monkeypatch):
+    from checkmate.camera.vision import recalibrate_from_frame
+    first = render(START_OCC)
+    previous = calibrate_from_frame(first, *corners_from_markers(find_markers(first)))
+    _bumped(monkeypatch, [10, 10])
+    occ = occupancy_from_fen(MID_GAME)
+    flipped = occ[::-1].translate(str.maketrans("WB", "BW"))   # the game's position, turned round
+    frame = render(flipped)
+    assert recalibrate_from_frame(frame, *corners_from_markers(find_markers(frame)), occ, previous) is None
