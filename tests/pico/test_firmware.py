@@ -11,6 +11,7 @@ from checkmate.config import load_config
 from checkmate.led import LedController
 from checkmate.led import controller as led_controller
 from checkmate.server.app import create_app
+from checkmate.led.matrix import ROLE_COLORS
 from pico import main as fw
 
 OFF = (0, 0, 0)
@@ -75,8 +76,8 @@ def test_set_lights_roles_in_their_colors(leds):
         {"sq": "d4", "role": "last_move"}]}))
     assert reply == {"id": 3, "ok": True}
     level = fw.DEFAULT_BRIGHTNESS
-    assert lit(leds) == {"e1": scaled((0, 0, 255), level), "g1": scaled((0, 255, 0), level),
-                         "d4": scaled((40, 40, 40), level)}
+    assert lit(leds) == {"e1": scaled(ROLE_COLORS["engine_from"], level), "g1": scaled(ROLE_COLORS["engine_to"], level),
+                         "d4": scaled(ROLE_COLORS["last_move"], level)}
 
 
 def test_set_replaces_and_clear_turns_off(leds):
@@ -90,9 +91,9 @@ def test_set_replaces_and_clear_turns_off(leds):
 def test_brightness_keeps_the_pattern_and_is_capped(leds):
     send(leds, '{"id": 1, "cmd": "set", "squares": [{"sq": "a1", "role": "engine_to"}]}')
     assert send(leds, '{"id": 2, "cmd": "brightness", "value": 40}')["ok"] is True
-    assert lit(leds) == {"a1": scaled((0, 255, 0), 40)}
+    assert lit(leds) == {"a1": scaled(ROLE_COLORS["engine_to"], 40)}
     send(leds, '{"id": 3, "cmd": "brightness", "value": 100}')
-    assert lit(leds) == {"a1": scaled((0, 255, 0), fw.MAX_BRIGHTNESS)}
+    assert lit(leds) == {"a1": scaled(ROLE_COLORS["engine_to"], fw.MAX_BRIGHTNESS)}
 
 
 @pytest.mark.parametrize("line,code", [
@@ -215,9 +216,9 @@ def test_led_controller_drives_this_firmware(leds, monkeypatch):
     try:
         assert led.start() == {"ok": True, "fw": "checkmate-pico 2.0"}
         assert led.show([{"sq": "e7", "role": "engine_from"}, {"sq": "e5", "role": "engine_to"}]) == {"ok": True}
-        assert lit(leds) == {"e7": scaled((0, 0, 255), 40), "e5": scaled((0, 255, 0), 40)}
+        assert lit(leds) == {"e7": scaled(ROLE_COLORS["engine_from"], 40), "e5": scaled(ROLE_COLORS["engine_to"], 40)}
         assert led.set_brightness(20) == {"ok": True}
-        assert lit(leds)["e7"] == scaled((0, 0, 255), 20)
+        assert lit(leds)["e7"] == scaled(ROLE_COLORS["engine_from"], 20)
         assert led.self_test() == {"ok": True}
         assert led.clear() == {"ok": True}
         assert lit(leds) == {}

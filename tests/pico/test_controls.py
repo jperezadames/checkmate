@@ -1,3 +1,4 @@
+from checkmate.led.matrix import ROLE_COLORS
 from pico import main as fw
 
 
@@ -75,5 +76,5 @@ def test_configuration_preserves_layout_and_enforces_firmware_brightness_cap():
     leds.handle({'cmd': 'brightness', 'value': 100})
     leds.handle({'cmd': 'set', 'squares': [{'sq': 'a1', 'role': 'engine_from'}]})
     indices = leds.layout.indices('a1')
-    assert all(leds.strip[i] == (0, 0, 127) for i in indices)
+    assert all(leds.strip[i] == tuple(v * 50 // 100 for v in ROLE_COLORS["engine_from"]) for i in indices)
     assert not leds.handle({'cmd': 'configure', 'rotation': 45})['ok']

@@ -163,7 +163,10 @@ def _orientation_ok(feats, pieces=DEFAULT_PIECES):
     if white in NEUTRAL and black in NEUTRAL:
         near_l, far_l = np.mean(feats[near, 0]), np.mean(feats[far, 0])
         return near_l > far_l if white == "white" else near_l < far_l
-    near_ab, far_ab = feats[near, 2:].mean(axis=0), feats[far, 2:].mean(axis=0)
+    # Colors relative to the empty squares: a camera's color cast (e.g. yellowish) or a colored
+    # board moves the squares and the pieces alike.
+    board_ab = feats[empty, 2:].mean(axis=0)
+    near_ab, far_ab = feats[near, 2:].mean(axis=0) - board_ab, feats[far, 2:].mean(axis=0) - board_ab
     want_w, want_b = np.array(PIECE_COLORS[white], float), np.array(PIECE_COLORS[black], float)
     this_way = np.linalg.norm(near_ab - want_w) + np.linalg.norm(far_ab - want_b)
     other_way = np.linalg.norm(near_ab - want_b) + np.linalg.norm(far_ab - want_w)

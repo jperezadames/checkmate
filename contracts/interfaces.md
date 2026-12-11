@@ -497,16 +497,16 @@ The same square must not appear twice.
 
 ### 4.2 Roles → colors
 
-`checkmate/led/matrix.py` owns this table and is uploaded as `matrix.py` to the Pico beside `main.py`. The Pi sends role names and the Pico renders them. On a single-color matrix every role is just "on", and `error` blinks.
+`checkmate/led/matrix.py` owns this table and is uploaded as `matrix.py` to the Pico beside `main.py`. The Pi sends role names and the Pico renders them. Every role is white: a colored light tints the pieces on its square, and the camera tells the sides apart by color (a red pawn under green light was read as a blue piece). On a single-color matrix every role is just "on", and `error` blinks.
 
 | Role | Used for | Color (R,G,B) | Effect |
 |---|---|---|---|
-| `engine_from` | square the computer's piece moves from; also a piece the human must remove (en passant pawn) | `0, 0, 255` blue | steady |
-| `engine_to` | square the computer's piece moves to | `0, 255, 0` green | steady |
-| `hint_from` | hint source | `0, 255, 255` cyan | steady |
-| `hint_to` | hint destination | `255, 255, 0` yellow | steady |
-| `error` | squares that don't match (wrong move, wrong setup) | `255, 0, 0` red | blink 2 Hz |
-| `check` | king in check | `255, 128, 0` orange | steady |
+| `engine_from` | square the computer's piece moves from; also a piece the human must remove (en passant pawn) | `255, 255, 255` white | steady |
+| `engine_to` | square the computer's piece moves to | `255, 255, 255` white | steady |
+| `hint_from` | hint source | `255, 255, 255` white | steady |
+| `hint_to` | hint destination | `255, 255, 255` white | steady |
+| `error` | squares that don't match (wrong move, wrong setup) | `255, 255, 255` white | blink 2 Hz |
+| `check` | king in check | `255, 255, 255` white | steady |
 | `last_move` | last move played | `40, 40, 40` dim white | steady |
 
 What main sends for the computer's move (`m = engine.get_engine_move()`):
