@@ -358,3 +358,71 @@ def test_log_when_the_board_didnt_change():
     feed(ai, stable=False)                        # a hand came and went
     feed(ai)
     assert lines[-1] == "[ai] the board looks as it did at the last read: not read again"
+
+
+# -- LEDs off for the picture, reading again, saved pictures ----------------------------------
+
+class Lights:
+    def __init__(self, lit=True):
+        self.lit, self.calls = lit, []
+
+    def off(self):
+        self.calls.append("off")
+        return self.lit
+
+    def on(self):
+        self.calls.append("on")
+
+
+def test_the_picture_is_taken_with_the_leds_off():
+    lights = Lights()
+    ai, reader, pool = make(ok(START_OCC))
+    ai.lights = lights
+    feed(ai, now=0.0)
+    assert lights.calls == ["off"] and not pool.jobs          # waits for a frame without the LEDs
+    feed(ai, stable=False, now=0.1)                           # the LEDs going off isn't motion
+    assert not pool.jobs
+    feed(ai, CHANGED_BOARD, stable=False, now=0.35)           # dark frame: this one is sent
+    assert len(pool.jobs) == 1 and lights.calls == ["off", "on"]
+    feed(ai, stable=False, now=0.5)                           # the LEDs coming back on isn't motion
+    pool.finish()
+    assert feed(ai, now=0.6) == (START_OCC, True)
+    assert feed(ai, now=2.0) == (START_OCC, True) and reader.calls == 1   # lit board = the one read
+
+
+def test_nothing_lit_no_wait():
+    lights = Lights(lit=False)
+    ai, reader, pool = make(ok(START_OCC))
+    ai.lights = lights
+    feed(ai)
+    assert len(pool.jobs) == 1 and lights.calls == ["off"]
+
+
+class WarmthReader(ScriptedReader):
+    def read(self, jpeg, warmer=False):
+        self.warmer = warmer
+        return super().read(jpeg)
+
+
+def test_reread_reads_the_same_board_again_warmer():
+    after = occupancy_from_fen(AFTER_E4)
+    reader, pool, lines = WarmthReader(ok(START_OCC), ok(after)), HandPool(), []
+    ai = AiClassifier(reader, pool=pool, log=lines.append)
+    feed(ai)
+    pool.finish()
+    assert feed(ai) == (START_OCC, True)
+    ai.reread()
+    assert feed(ai) == (START_OCC, False)    # not current until it has been read again
+    pool.finish()
+    assert reader.warmer is True
+    assert feed(ai) == (after, True)
+    assert "reading it again" in lines[-2]
+
+
+def test_each_read_is_saved_with_its_answer(tmp_path):
+    ai, reader, pool = make(ok(START_OCC), save_dir=tmp_path)
+    feed(ai)
+    pool.finish()
+    assert (tmp_path / "read_00001.jpg").read_bytes()[:2] == b"\xff\xd8"
+    text = (tmp_path / "read_00001.txt").read_text()
+    assert text.splitlines()[0] == "8  B B B B B B B B" and "obstructed: False" in text

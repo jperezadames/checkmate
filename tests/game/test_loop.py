@@ -497,3 +497,55 @@ def test_describe_engine_move():
     promotion = {"san": "a1=Q", "from": "a2", "to": "a1", "rook_from": None, "rook_to": None,
                  "capture_square": None, "promotion": "q"}
     assert describe_engine_move(promotion) == "Play the computer's move: a1=Q (a2→a1, put a queen on a1)"
+
+
+class RereadingCamera(FakeCamera):
+    """A FakeCamera that counts reread() calls, as the AI-reading camera would get them."""
+
+    def __init__(self):
+        super().__init__()
+        self.rereads = 0
+
+    def reread(self):
+        self.rereads += 1
+        return True
+
+
+def test_a_board_matching_no_move_is_read_again_once():
+    game = Game(camera=RereadingCamera())
+    game.start_game()
+    occ = list(START_OCC)
+    occ[12], occ[36] = ".", "W"  # e2 pawn on e5: maybe misread
+    game.camera.occupancy = "".join(occ)
+    game.step()
+    assert game.camera.rereads == 1
+    game.step()
+    game.now += 3
+    game.step()
+    assert game.camera.rereads == 1  # the same board again: not asked twice
+
+
+def test_a_board_not_showing_the_computers_move_is_read_again():
+    game = Game(ScriptedEngine(["e7e5"]), camera=RereadingCamera())
+    game.start_game()
+    game.play("e2e4")
+    game.step()
+    game.step()
+    game.play("e7e6")
+    game.step()
+    assert game.camera.rereads == 1
+    game.play("e7e5")
+    assert game.step()["phase"] == "human_turn"
+
+
+def test_camera_lights_off_while_a_picture_is_taken():
+    from checkmate.game.loop import CameraLights
+    led = RecordingLed()
+    lights = CameraLights(led)
+    assert lights.off() is False and led.lit is None   # nothing lit: nothing to turn off
+    lights.show([{"sq": "e2", "role": "engine_from"}])
+    assert lights.off() is True and led.lit == {}
+    lights.show([{"sq": "e4", "role": "engine_to"}])    # the game moves on meanwhile
+    assert led.lit == {}
+    lights.on()
+    assert led.lit == {"e4": "engine_to"}

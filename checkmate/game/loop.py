@@ -10,6 +10,7 @@ after every iteration, and only sent when they differ from what was sent last.
 
 import queue
 import random
+import threading
 import time
 import traceback
 from concurrent.futures import Future
@@ -66,6 +67,47 @@ IMAGE_KINDS = {
 }
 
 
+class CameraLights:
+    """The LEDs as the game loop sets them, which the camera may turn off for a moment while it
+    takes the picture the AI reads (section 2.8): a lit square washes out the piece on it and
+    tints its neighbours. What the game loop shows meanwhile is shown once they are back on.
+    The game loop and the camera thread both call it."""
+
+    def __init__(self, led):
+        self.led = led
+        self._lock = threading.Lock()
+        self._pattern = []
+        self._dark = False
+
+    def show(self, pattern):
+        with self._lock:
+            self._pattern = list(pattern)
+            if not self._dark:
+                self._send()
+
+    def off(self) -> bool:
+        """Turn them off; False (and nothing done) if nothing is lit."""
+        with self._lock:
+            if not self._pattern or self._dark:
+                return False
+            self._dark = True
+            self.led.clear()
+            return True
+
+    def on(self):
+        with self._lock:
+            if self._dark:
+                self._dark = False
+                self._send()
+
+    def _send(self):
+        # LED_DISCONNECTED is fine: the controller shows the last pattern once it reconnects.
+        if self._pattern:
+            self.led.show(self._pattern)
+        else:
+            self.led.clear()
+
+
 def run_game_loop(camera, engine, led, commands, broadcast, stop_event):
     """Start the modules, run until `stop_event` is set, then close them."""
     game = GameLoop(camera, engine, led, broadcast)
@@ -89,6 +131,9 @@ class GameLoop:
 
     def __init__(self, camera, engine, led, broadcast, clock=time.monotonic):
         self.camera, self.engine, self.led = camera, engine, led
+        self.lights = CameraLights(led)
+        if hasattr(camera, "set_lights"):
+            camera.set_lights(self.lights)
         self.broadcast = broadcast
         self.clock = clock
         self.phase = "idle"
@@ -110,6 +155,7 @@ class GameLoop:
         self.board_problem = None
         self.pending_problem = None  # a wrong board not shown yet (PROBLEM_DELAY_S)
         self.last_occupancy = None   # last stable occupancy processed
+        self.reread_for = None       # the occupancy the camera was last asked to read again
 
     # -- lifecycle ----------------------------------------------------------------------------
 
@@ -282,6 +328,7 @@ class GameLoop:
             print(f"[game] no legal move matches the board (read by {self._reader()}); changed: "
                   f"{', '.join(res['changed_squares'])}", flush=True)
             self._board_problem_later(occupancy, res["changed_squares"], ILLEGAL_PROBLEM)
+            self._reread(occupancy)
 
     def _reader(self):
         """What read the board, for the log: "ai" or "opencv" (a fake camera: "fake")."""
@@ -313,8 +360,19 @@ class GameLoop:
         elif res["ok"]:
             board = chess.Board(self.game["fen"])
             board.push_uci(move)
+            print(f"[game] the board doesn't show the computer's move {move} (read by {self._reader()}); "
+                  f"changed: {', '.join(res.get('changed_squares') or _diff(occupancy_from_fen(self.game['fen']), occupancy))}",
+                  flush=True)
             self._board_problem_later(occupancy, _diff(occupancy_from_fen(board.fen()), occupancy),
                                       WRONG_MOVE_PROBLEM)
+            self._reread(occupancy)
+
+    def _reread(self, occupancy):
+        """A board that matches no move may be a misread: have the camera read it once more
+        (only once for the same board), rather than wait for someone to touch a piece."""
+        if occupancy != self.reread_for and getattr(self.camera, "reread", lambda: False)():
+            self.reread_for = occupancy
+            print("[game] asked the camera to read the board again", flush=True)
 
     def _play(self, uci):
         """A move seen on the board (human's, or the computer's once played): push and rate it."""
@@ -410,11 +468,7 @@ class GameLoop:
     def publish(self):
         leds = self.leds()
         if leds != self.sent_leds:
-            # LED_DISCONNECTED is fine: the controller shows the last pattern once it reconnects.
-            if leds:
-                self.led.show(leds)
-            else:
-                self.led.clear()
+            self.lights.show(leds)
             self.sent_leds = leds
         state = self.state()
         if state != self.sent_state:

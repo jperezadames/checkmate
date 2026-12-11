@@ -11,6 +11,7 @@ import json
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import chess
 import cv2
@@ -35,6 +36,17 @@ GRID = (255, 200, 0)
 EDGE = 0.2
 
 SQUARES = [chess.square_name(i) for i in range(64)]  # a1, b1, ..., h8: the occupancy order (1.2)
+
+# The LEDs under the board are turned off while the picture for a read is taken: a lit square
+# washes out the piece on it and tints its neighbours (a red pawn under a light was read as blue,
+# an empty square next to one as a piece). After switching them, wait this long for a frame that
+# shows it.
+LIGHTS_SETTLE_S = 0.3
+
+# Every picture sent is saved here with the answer (camera.ai.save_dir), the last KEEP_READS of
+# them, to see afterwards what the model was shown when it read the board wrong.
+DEFAULT_SAVE_DIR = "/tmp/checkmate-ai"
+KEEP_READS = 200
 
 # Only shows the answer format; the board in it is not the one in the picture.
 _EXAMPLE = dict(obstructed=False, **dict(zip(SQUARES, occupancy_from_fen(
@@ -179,8 +191,9 @@ class DeepSeekReader:
                                   max_retries=0)
         return self._client
 
-    def read(self, jpeg: bytes) -> dict:
-        """{"ok": True, "occupancy": 64 chars, "obstructed": bool}, or an error."""
+    def read(self, jpeg: bytes, warmer=False) -> dict:
+        """{"ok": True, "occupancy": 64 chars, "obstructed": bool}, or an error. `warmer` asks at
+        the retry temperature from the start: the board was read before and didn't make sense."""
         try:
             client = self._connect()
         except Exception as e:
@@ -197,7 +210,7 @@ class DeepSeekReader:
                     messages=[{"role": "system", "content": self.prompt},
                               {"role": "user", "content": [image, {"type": "text", "text": ask}]}],
                     response_format={"type": "json_object"},
-                    temperature=self.temperature if attempt == 0 else self.retry_temperature,
+                    temperature=self.temperature if attempt == 0 and not warmer else self.retry_temperature,
                     max_tokens=self.max_tokens,
                     extra_body={"thinking": {"type": "enabled" if self.thinking else "disabled"}},
                 )
@@ -220,12 +233,21 @@ class AiClassifier:
     and differs from the last board read; it runs in a worker thread, and its answer is dropped if
     anything moved meanwhile. Until the board as it is now has been read, the observation is not
     stable, so the game loop waits, as it does while a hand is over the board.
+
+    `lights` (the game loop's CameraLights) turns the LEDs off while the picture is taken: off()
+    says whether anything was lit, on() puts them back. Switching them changes the picture, so
+    that change isn't taken for motion: nothing counts as motion while they are off, nor for
+    `quiet_s` after they are back on (the camera's motion check needs that long to settle).
     """
 
-    def __init__(self, reader, retry_s=2.0, give_up_s=15.0, pool=None, log=None):
+    def __init__(self, reader, retry_s=2.0, give_up_s=15.0, pool=None, log=None, lights=None,
+                 quiet_s=1.0, save_dir=None):
         self.reader = reader
         self.retry_s = retry_s        # after a failed read
         self.give_up_s = give_up_s    # reads failing this long: problem() says so
+        self.lights = lights
+        self.quiet_s = quiet_s
+        self.save_dir = Path(save_dir) if save_dir else None
         self._pool = pool             # tests pass their own; otherwise made on the first read
         # One line per read in the server's terminal: when it was sent, how long it took, what
         # changed, or why it was dropped or failed. Tests pass a list's append.
@@ -245,6 +267,15 @@ class AiClassifier:
         self._pending = None          # (future, epoch, board, number) of the read in flight
         self._retry_at = 0.0
         self._failing_since = None
+        self._dark = None             # (since, board, why) while the LEDs are off for a read
+        self._quiet_until = 0.0       # the LEDs just came back on: their change isn't motion
+        self._again = False           # reread() asked for: read the same board once more
+
+    def reread(self):
+        """Read the board again even if it looks the same, e.g. it matched no legal move: the
+        model may have misread it. The read is asked warmer, so it doesn't just repeat itself."""
+        self._read_epoch = self._ref = None
+        self._again = True
 
     def close(self):
         if self._pool is not None:
@@ -258,6 +289,10 @@ class AiClassifier:
         Returns (occupancy, current): the last board read (None before the first read), and
         whether that read is of the board as it is now.
         """
+        if self._dark is not None:
+            return self._take_dark_picture(frame, corners_px, now)
+        if now < self._quiet_until:
+            stable = True             # the LEDs coming back on, not a hand
         if not stable:
             self._epoch += 1
         self._collect(now)
@@ -271,14 +306,38 @@ class AiClassifier:
             self._read_epoch = self._epoch  # a hand came and went, nothing on the board changed
             self._log("[ai] the board looks as it did at the last read: not read again")
             return self.occupancy, True
+        if self.occupancy is None:
+            why = "first read"
+        elif self._again:
+            why = "reading it again: the last read didn't match the game"
+        else:
+            why = "the board is still and changed"
+        if self.lights is not None and self.lights.off():
+            self._dark = (now, board, why)   # the picture is taken once the LEDs are off
+            return self.occupancy, False
+        self._send(frame, corners_px, board, why)
+        return self.occupancy, False
+
+    def _take_dark_picture(self, frame, corners_px, now):
+        """The LEDs are off for a read: once a frame shows them off, send it and turn them back on."""
+        since, board, why = self._dark
+        if now - since >= LIGHTS_SETTLE_S:
+            self._dark = None
+            self._send(frame, corners_px, board, why + ", LEDs off")
+            self.lights.on()
+            self._quiet_until = now + self.quiet_s
+        return self.occupancy, False
+
+    def _send(self, frame, corners_px, board, why):
+        """Start reading `frame` in the worker thread. `board` is what the board looked like when
+        the read was decided (LEDs on), to compare later boards with."""
         if self._pool is None:
             self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="camera-ai")
         self._reads += 1
-        why = "first read" if self.occupancy is None else "the board is still and changed"
         self._log(f"[ai] read #{self._reads} sent ({why})")
-        self._pending = (self._pool.submit(self._read, frame.copy(), corners_px), self._epoch, board,
-                         self._reads)
-        return self.occupancy, False
+        self._pending = (self._pool.submit(self._read, frame.copy(), corners_px, self._reads, self._again),
+                         self._epoch, board, self._reads)
+        self._again = False
 
     def problem(self, now):
         """Why the board can't be read, once reads have failed for give_up_s, else None."""
@@ -286,15 +345,30 @@ class AiClassifier:
             return f"can't read the board with the AI: {self.last_error}"
         return None
 
-    def _read(self, frame, corners_px):
+    def _read(self, frame, corners_px, number, again=False):
         """Runs in the worker thread: (result, seconds it took)."""
         start = time.monotonic()
         try:
             self.last_picture = annotate(frame, corners_px)
-            res = self.reader.read(self.last_picture)
+            self._save(number, ".jpg", self.last_picture)
+            res = self.reader.read(self.last_picture, warmer=True) if again else \
+                self.reader.read(self.last_picture)
         except Exception as e:
             res = err("AI_UNAVAILABLE", f"{type(e).__name__}: {e}")
+        self._save(number, ".txt", _describe(res).encode())
         return res, time.monotonic() - start
+
+    def _save(self, number, suffix, data):
+        """read_00042.jpg / .txt in save_dir; the read KEEP_READS before is deleted. Never raises:
+        saving is only for looking at later."""
+        if self.save_dir is None:
+            return
+        try:
+            self.save_dir.mkdir(parents=True, exist_ok=True)
+            (self.save_dir / f"read_{number:05d}{suffix}").write_bytes(data)
+            (self.save_dir / f"read_{number - KEEP_READS:05d}{suffix}").unlink(missing_ok=True)
+        except Exception:
+            pass
 
     def _collect(self, now):
         """Take the answer of the read in flight, if it is done."""
@@ -323,6 +397,15 @@ class AiClassifier:
             return
         self._log(f"{head} done in {took:.1f} s: {_changes(self.occupancy, res['occupancy'])}")
         self.occupancy, self._ref, self._read_epoch = res["occupancy"], board, epoch
+
+
+def _describe(res):
+    """A read's answer as text, rank 8 at the top as in the picture, for the saved .txt."""
+    if not res.get("ok"):
+        return f"{res.get('error')}: {res.get('message')}\n"
+    occ = res["occupancy"]
+    rows = [f"{rank + 1}  " + " ".join(occ[rank * 8:rank * 8 + 8]) for rank in range(7, -1, -1)]
+    return "\n".join(rows + ["   a b c d e f g h", f"obstructed: {res['obstructed']}", ""])
 
 
 def _changes(before, after):

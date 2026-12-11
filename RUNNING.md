@@ -168,6 +168,10 @@ opened: `[camera] opened /dev/video1`.
 `[ai] read #3 sent (the board is still and changed)` and `[ai] read #3 done in 2.1 s: changed
 e2 W->., e4 .->W`, or why a read was dropped or failed; each move seen is printed with what read
 the board: `[game] move e2e4 seen on the board (read by ai)`.
+The LEDs go off for a moment while the picture is taken (their light tints the pieces). A board
+that matches no move is read once more by itself (`[game] asked the camera to read the board
+again`). Every picture the AI was sent is in `/tmp/checkmate-ai/read_00003.jpg`, with its answer
+in `read_00003.txt` (`camera.ai.save_dir`): look there when a move was misread.
 
 **Check the devices:**
 

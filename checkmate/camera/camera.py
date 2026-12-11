@@ -6,7 +6,8 @@ import time
 import cv2
 
 from checkmate.camera import sources
-from checkmate.camera.ai_reader import API_KEY_ENV, AiClassifier, DeepSeekReader, annotate, api_key
+from checkmate.camera.ai_reader import (API_KEY_ENV, DEFAULT_SAVE_DIR, LIGHTS_SETTLE_S, AiClassifier,
+                                        DeepSeekReader, annotate, api_key)
 from checkmate.camera.aruco import MIN_MARKERS, corners_from_markers, find_markers
 from checkmate.camera.calibration import load_calibration, mirror_calibration, save_calibration
 from checkmate.camera.motion import MotionDetector, shrink
@@ -62,10 +63,11 @@ class Camera:
         if self.classifier not in CLASSIFIERS:
             raise ValueError(f"camera.classifier must be one of {CLASSIFIERS}, got {self.classifier!r}")
         self._ai_config = config.get("ai") or {}
-        self._ai = self._make_ai() if self.classifier == "ai" else None
+        self._lights = None  # set_lights()
 
         self._lock = threading.Lock()
         self._motion = MotionDetector(float(config.get("stable_time_s", 0.5)))
+        self._ai = self._make_ai() if self.classifier == "ai" else None
         self._source = None
         self._thread = None
         self._stop = None
@@ -79,7 +81,28 @@ class Camera:
     def _make_ai(self):
         ai = self._ai_config
         return AiClassifier(DeepSeekReader(ai, pieces=self.pieces), retry_s=float(ai.get("retry_s", 2.0)),
-                            give_up_s=float(ai.get("give_up_s", 15.0)))
+                            give_up_s=float(ai.get("give_up_s", 15.0)), lights=self._lights,
+                            # the motion check settles stable_time_s after the LEDs come back on
+                            quiet_s=LIGHTS_SETTLE_S + self._motion.stable_time_s + 0.2,
+                            save_dir=ai.get("save_dir", DEFAULT_SAVE_DIR))
+
+    def set_lights(self, lights):
+        """The LEDs, for the AI's reads to turn off while the picture is taken (section 2.8):
+        an object with off() -> bool (anything was lit) and on()."""
+        with self._lock:
+            self._lights = lights
+            if self._ai is not None:
+                self._ai.lights = lights
+
+    def reread(self) -> bool:
+        """With classifier "ai": read the board again although it hasn't changed, because what was
+        read matched no move (the model may have misread it). Until then `stable` is false.
+        False with "opencv", which reads every frame anyway."""
+        with self._lock:
+            if self._ai is None:
+                return False
+            self._ai.reread()
+            return True
 
     def _orient_calibration(self, calib):
         # The same reflection converts sensor coordinates to capture coordinates and back.
