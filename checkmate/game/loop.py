@@ -31,6 +31,7 @@ BOARD_PHASES = ("setup_check", "human_turn", "engine_move_pending")  # where boa
 
 SETUP_PROBLEM = "The board doesn't match the starting position. Fix the marked squares."
 ILLEGAL_PROBLEM = "That's not a legal move. Put the pieces back."
+MAX_FIXES = 4           # squares spelled out in a board problem's text; the rest are listed
 WRONG_MOVE_PROBLEM = "That's not the computer's move. Fix the marked squares."
 NOT_CALIBRATED = "The camera isn't calibrated: set up the starting position and press Calibrate."
 
@@ -233,6 +234,13 @@ class GameLoop:
         self.engine_move = self.promotion = self.hint = self.board_problem = None
         self.phase = "game_over"
 
+    def _cmd_recheck(self, cmd):
+        """The player says the board is right: look at it again (the AI may have misread it)."""
+        self.reread_for = self.last_occupancy  # this read is the second look: no third
+        self.last_occupancy = None   # take the next reading even if it is the same
+        if getattr(self.camera, "reread", lambda: False)():
+            print("[game] the player asked to check the board again", flush=True)
+
     def _cmd_cancel(self, cmd):
         self.game = None
         self._new_game_fields()
@@ -298,7 +306,8 @@ class GameLoop:
         if occupancy is None:
             return
         if occupancy != START_OCCUPANCY:
-            self._board_problem(_diff(START_OCCUPANCY, occupancy), SETUP_PROBLEM)
+            squares = _diff(START_OCCUPANCY, occupancy)
+            self._board_problem(squares, self._with_fixes(SETUP_PROBLEM, START_FEN, occupancy, squares))
             return
         self.board_problem = None
         self.last_occupancy = occupancy
@@ -327,7 +336,9 @@ class GameLoop:
             self.phase = "human_turn"
             print(f"[game] no legal move matches the board (read by {self._reader()}); changed: "
                   f"{', '.join(res['changed_squares'])}", flush=True)
-            self._board_problem_later(occupancy, res["changed_squares"], ILLEGAL_PROBLEM)
+            squares = res["changed_squares"]
+            self._board_problem_later(occupancy, squares,
+                                      self._with_fixes(ILLEGAL_PROBLEM, self.game["fen"], occupancy, squares))
             self._reread(occupancy)
 
     def _reader(self):
@@ -363,9 +374,34 @@ class GameLoop:
             print(f"[game] the board doesn't show the computer's move {move} (read by {self._reader()}); "
                   f"changed: {', '.join(res.get('changed_squares') or _diff(occupancy_from_fen(self.game['fen']), occupancy))}",
                   flush=True)
-            self._board_problem_later(occupancy, _diff(occupancy_from_fen(board.fen()), occupancy),
-                                      WRONG_MOVE_PROBLEM)
+            squares = _diff(occupancy_from_fen(board.fen()), occupancy)
+            self._board_problem_later(occupancy, squares,
+                                      self._with_fixes(WRONG_MOVE_PROBLEM, board.fen(), occupancy, squares))
             self._reread(occupancy)
+
+    def _with_fixes(self, text, fen, occupancy, squares):
+        """`text` and what to do on each wrong square to get to `fen`: "Put the blue bishop on f1."
+        The pieces are named by their color (camera.white_pieces / black_pieces) when the camera
+        has them."""
+        colors = getattr(self.camera, "pieces", None)
+        board = chess.Board(fen)
+        fixes = []
+        for name in squares[:MAX_FIXES]:
+            piece = board.piece_at(chess.parse_square(name))
+            seen = occupancy[chess.parse_square(name)]
+            if piece is None:
+                fixes.append(f"Take the piece off {name}.")
+                continue
+            side = 0 if piece.color == chess.WHITE else 1
+            who = f"the {colors[side]}" if colors else ("White's", "Black's")[side]
+            what = f"{who} {chess.piece_name(piece.piece_type)}"
+            if seen == ".":
+                fixes.append(f"Put {what} on {name}.")
+            else:
+                fixes.append(f"{name} needs {what}, not the other side's piece.")
+        if len(squares) > MAX_FIXES:
+            fixes.append(f"Also check {', '.join(squares[MAX_FIXES:])}.")
+        return " ".join([text] + fixes)
 
     def _reread(self, occupancy):
         """A board that matches no move may be a misread: have the camera read it once more

@@ -15,9 +15,9 @@ import './GameScreen.css';
 
 /** `onSetClassifier` adds a settings switch for how the camera reads the board (OpenCV colors or
  *  the AI); it works mid-game, and the switch follows `state.classifier` from the backend. */
-type Props = { state: GameState; connected: boolean; onLeave: () => void; onNewGame: () => void; onResign: () => void; onPromote: (piece: PieceChoice) => void; onRetry: () => void; onHint?: () => void; onCalibrate?: () => void; onSetClassifier?: (classifier: Classifier) => void; onBoardMove?: (move: string) => void; sample?: boolean };
+type Props = { state: GameState; connected: boolean; onLeave: () => void; onNewGame: () => void; onResign: () => void; onPromote: (piece: PieceChoice) => void; onRetry: () => void; onHint?: () => void; onRecheck?: () => void; onCalibrate?: () => void; onSetClassifier?: (classifier: Classifier) => void; onBoardMove?: (move: string) => void; sample?: boolean };
 
-export default function GameScreen({ state, connected, onLeave, onNewGame, onResign, onPromote, onRetry, onHint, onCalibrate, onSetClassifier, onBoardMove, sample = true }: Props) {
+export default function GameScreen({ state, connected, onLeave, onNewGame, onResign, onPromote, onRetry, onHint, onRecheck, onCalibrate, onSetClassifier, onBoardMove, sample = true }: Props) {
   const [settings, setSettings] = useState(false);
   const [confirm, setConfirm] = useState<'leave' | 'resign' | null>(null);
   const [showEvaluation, setShowEvaluation] = useState(true);
@@ -48,6 +48,7 @@ export default function GameScreen({ state, connected, onLeave, onNewGame, onRes
       </section>
       <aside className="game-sidebar">
         <GameStatus state={state} connected={connected} />
+        {onRecheck && state.board_problem && ['setup_check', 'human_turn', 'engine_move_pending'].includes(state.phase) && <Button disabled={!connected} onClick={onRecheck}>Board is right — check again</Button>}
         {onHint && state.phase === 'human_turn' && <Button disabled={!connected} onClick={onHint} data-nav-initial><Lightbulb size={18} aria-hidden="true" />Hint</Button>}
         {state.phase === 'promotion_choice' && state.promotion && <PromotionPicker pieces={state.promotion.choices} color={humanColor} onChoose={onPromote} disabled={!connected} />}
         {showFeedback && !['promotion_choice', 'setup_check', 'error', 'game_over'].includes(state.phase) && <MoveFeedback state={state} />}

@@ -9,15 +9,15 @@ RANKS = "12345678"
 
 # Section 4.2. Change colours here only; main sends role names, never colours.
 ROLE_COLORS = {
-    # All white: a colored light tints the pieces under it, and the camera tells the sides apart
-    # by their color (a red pawn under green light was read as blue). Roles differ by place,
-    # brightness and blinking instead.
-    "engine_from": (255, 255, 255),
-    "engine_to": (255, 255, 255),
-    "hint_from": (255, 255, 255),
-    "hint_to": (255, 255, 255),
-    "error": (255, 255, 255),     # blinks at 2 Hz in pico/main.py
-    "check": (255, 255, 255),
+    # The camera reads the pieces with the LEDs off (camera.classifier "ai"), so colored light
+    # doesn't tint them. Nothing blinks: the camera takes a blinking square for motion and would
+    # never see the board still.
+    "engine_from": (0, 0, 255),   # blue
+    "engine_to": (0, 255, 0),     # green
+    "hint_from": (0, 255, 255),   # cyan
+    "hint_to": (255, 255, 0),     # yellow
+    "error": (255, 0, 0),         # red, steady
+    "check": (255, 128, 0),       # orange
     "last_move": (40, 40, 40),    # dim white
 }
 

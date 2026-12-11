@@ -7,15 +7,16 @@ from checkmate.errors import err
 ALLOWED = {
     "idle": {"start_game", "calibrate", "set_classifier"},
     "calibrating": set(),
-    "setup_check": {"cancel", "set_classifier"},
-    "human_turn": {"hint", "resign", "cancel", "set_classifier"},
+    "setup_check": {"cancel", "set_classifier", "recheck"},
+    "human_turn": {"hint", "resign", "cancel", "set_classifier", "recheck"},
     "engine_thinking": {"resign", "cancel", "set_classifier"},
-    "engine_move_pending": {"resign", "cancel", "set_classifier"},
+    "engine_move_pending": {"resign", "cancel", "set_classifier", "recheck"},
     "promotion_choice": {"promote", "cancel", "set_classifier"},
     "game_over": {"start_game", "cancel", "set_classifier"},
     "error": {"retry", "calibrate", "cancel", "set_classifier"},
 }
-TYPES = {"start_game", "hint", "promote", "resign", "cancel", "calibrate", "retry", "set_classifier"}
+TYPES = {"start_game", "hint", "promote", "resign", "cancel", "calibrate", "retry", "set_classifier",
+         "recheck"}
 CLASSIFIERS = ("opencv", "ai")
 
 

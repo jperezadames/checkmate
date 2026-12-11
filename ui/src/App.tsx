@@ -63,6 +63,7 @@ function LiveApp() {
         onPromote={piece => send({ type: 'promote', piece })}
         onRetry={() => send({ type: 'retry' })}
         onHint={() => send({ type: 'hint' })}
+        onRecheck={() => send({ type: 'recheck' })}
         onCalibrate={() => send({ type: 'calibrate' })}
         onSetClassifier={classifier => send({ type: 'set_classifier', classifier })}
         onBoardMove={boardMoves ? move => fakeBoard({ move }) : undefined}

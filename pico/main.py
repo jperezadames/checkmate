@@ -1,8 +1,8 @@
 """CheckMate LED and Grove control firmware for the Raspberry Pi Pico (MicroPython).
 
 Serial protocol: contracts/interfaces.md section 4.3. One JSON command per line from the Pi,
-one reply line for each. The Pi only sends square names and role names; the colors and the
-blinking are decided here (section 4.2).
+one reply line for each. The Pi only sends square names and role names; the colors are
+decided here (section 4.2).
 
 This file also imports on a normal computer (no machine / neopixel there), so the pytest
 tests (tests/pico/) can check the square -> LED mapping and the command handling.
@@ -42,7 +42,6 @@ DEFAULT_BRIGHTNESS = 25  # % until the Pi sends "brightness"
 
 NUM_LEDS = SIZE * SIZE
 MAX_LINE = 4096        # bytes per command line (section 4.3)
-BLINK_MS = 250         # "error" is on 250 ms, off 250 ms: 2 Hz
 TEST_STEP_MS = 500
 BOOT_MS = 1000         # boot check: all 4 test corners at once (section 4.3 allows <= 1 s)
 
@@ -97,7 +96,7 @@ class Controls:
 class Leds:
     """What is lit, and the command handling. `strip` is a NeoPixel (or a list-like fake in tests).
 
-    Times are milliseconds from time.ticks_ms(); tick(now) runs the blinking and the test.
+    Times are milliseconds from time.ticks_ms(); tick(now) runs the test and the boot check.
     """
 
     def __init__(self, strip, controls=None):
@@ -107,7 +106,7 @@ class Leds:
         self.max_brightness = MAX_BRIGHTNESS
         self.brightness = DEFAULT_BRIGHTNESS
         self.roles = {}          # square -> role
-        self.since = 0           # when the pattern was set: the blink starts "on" then
+        self.since = 0           # when the pattern was set
         self.test_start = None   # when "test" started, None when not running
         self.boot_start = None   # when the boot check started, None when not running
         self.shown = None        # (frame, brightness) last written, to skip identical frames
@@ -204,8 +203,9 @@ class Leds:
                 return {square: color}
             self.test_start = None  # the test ends with everything off
             return {}
-        blink_on = (ticks_diff(now, self.since) // BLINK_MS) % 2 == 0
-        return {sq: ROLE_COLORS[role] for sq, role in self.roles.items() if role != "error" or blink_on}
+        # Nothing blinks: the camera takes a blinking square for motion and never sees the board
+        # still, so it couldn't read the fix of a wrong move.
+        return {sq: ROLE_COLORS[role] for sq, role in self.roles.items()}
 
     def render(self, frame):
         level = min(self.brightness, self.max_brightness) / 100

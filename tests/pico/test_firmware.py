@@ -1,4 +1,4 @@
-"""pico/main.py under CPython (section 4.3): mapping, commands, blinking, and the real
+"""pico/main.py under CPython (section 4.3): mapping, commands, timing, and the real
 LedController talking to it."""
 
 import json
@@ -133,16 +133,16 @@ def test_a_full_board_set_fits_in_one_line():
     assert len(line) < fw.MAX_LINE
 
 
-# -- timing: blinking, test, boot ------------------------------------------------------------
+# -- timing: test, boot ------------------------------------------------------------
 
-def test_error_blinks_at_2_hz_and_other_roles_stay(leds):
+def test_error_is_steady_like_every_role(leds):
     send(leds, json.dumps({"id": 1, "cmd": "set", "squares": [
         {"sq": "e2", "role": "error"}, {"sq": "e4", "role": "check"}]}), now=1000)
     seen = []
     for now in (1000, 1249, 1250, 1499, 1500):
         leds.tick(now)
         seen.append(sorted(lit(leds)))
-    assert seen == [["e2", "e4"], ["e2", "e4"], ["e4"], ["e4"], ["e2", "e4"]]
+    assert seen == [["e2", "e4"]] * 5
 
 
 def test_test_lights_the_corners_one_by_one_then_off(leds):

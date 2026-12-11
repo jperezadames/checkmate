@@ -491,22 +491,22 @@ led.show([
 | Field | Type | Meaning |
 |---|---|---|
 | `sq` | square | which square |
-| `role` | role name (table below) | why it's lit; the role decides color and blink |
+| `role` | role name (table below) | why it's lit; the role decides the color |
 
 The same square must not appear twice.
 
 ### 4.2 Roles → colors
 
-`checkmate/led/matrix.py` owns this table and is uploaded as `matrix.py` to the Pico beside `main.py`. The Pi sends role names and the Pico renders them. Every role is white: a colored light tints the pieces on its square, and the camera tells the sides apart by color (a red pawn under green light was read as a blue piece). On a single-color matrix every role is just "on", and `error` blinks.
+`checkmate/led/matrix.py` owns this table and is uploaded as `matrix.py` to the Pico beside `main.py`. The Pi sends role names and the Pico renders them. Colored light tints the pieces on its square, and the camera tells the sides apart by color, so with `camera.classifier` `"ai"` the camera turns the LEDs off while it takes the picture to read (2.8); with `"opencv"` a lit square can be misread. On a single-color matrix every role is just "on". Nothing blinks: the camera takes a blinking square for motion and would never see the board still, so it couldn't read the fix of a wrong move.
 
 | Role | Used for | Color (R,G,B) | Effect |
 |---|---|---|---|
-| `engine_from` | square the computer's piece moves from; also a piece the human must remove (en passant pawn) | `255, 255, 255` white | steady |
-| `engine_to` | square the computer's piece moves to | `255, 255, 255` white | steady |
-| `hint_from` | hint source | `255, 255, 255` white | steady |
-| `hint_to` | hint destination | `255, 255, 255` white | steady |
-| `error` | squares that don't match (wrong move, wrong setup) | `255, 255, 255` white | blink 2 Hz |
-| `check` | king in check | `255, 255, 255` white | steady |
+| `engine_from` | square the computer's piece moves from; also a piece the human must remove (en passant pawn) | `0, 0, 255` blue | steady |
+| `engine_to` | square the computer's piece moves to | `0, 255, 0` green | steady |
+| `hint_from` | hint source | `0, 255, 255` cyan | steady |
+| `hint_to` | hint destination | `255, 255, 0` yellow | steady |
+| `error` | squares that don't match (wrong move, wrong setup) | `255, 0, 0` red | steady |
+| `check` | king in check | `255, 128, 0` orange | steady |
 | `last_move` | last move played | `40, 40, 40` dim white | steady |
 
 What main sends for the computer's move (`m = engine.get_engine_move()`):
@@ -539,7 +539,7 @@ The firmware samples inputs continuously, including while processing LED command
 
 `LedController.set_input_callback(callback)` is installed by the server before `start()`. The callback publishes `{type: "input", position: 0..1, select: boolean}` to the UI WebSocket when the angle changes or a press arrives. On client connection the hub sends the latest angle with `select: false`. The UI maps the full bounded knob travel across the active screen's enabled controls, or across the move-history scroll range while browsing. Select follows the existing Enter handler. Keyboard Left/Right navigation still cycles through controls.
 
-LED rendering and 2 Hz error blinking run on the Pico. Self-test lights a1 red, h1 green, h8 blue, and a8 white for 0.5 s each. Upload `pico/main.py` and the shared `checkmate/led/matrix.py` (as `matrix.py`) using the steps in `pico/README.md`.
+LED rendering runs on the Pico. Self-test lights a1 red, h1 green, h8 blue, and a8 white for 0.5 s each. Upload `pico/main.py` and the shared `checkmate/led/matrix.py` (as `matrix.py`) using the steps in `pico/README.md`.
 
 ### 4.4 Fake LED
 `FakeLedController` has the same methods, always returns `{"ok": true}`, and prints the board as an 8×8 text grid (rank 8 on top) with role letters, so teammates can see what would be lit.
@@ -683,17 +683,17 @@ curl -X POST http://127.0.0.1:8000/api/command -H 'Content-Type: application/jso
 |---|---|---|---|
 | `idle` | no game | start screen: color (white / black / random), difficulty (slider `elo_min`–`elo_max` or presets), mode (play / practice) | `start_game`, `calibrate` |
 | `calibrating` | camera calibration running | spinner, "Put the pieces in the starting position" | none |
-| `setup_check` | game created; waiting until the physical board matches the start position | "Set up the board"; wrong squares from `board_problem` | `cancel` |
-| `human_turn` | waiting for the human's move | "Your move", hint button | `hint`, `resign`, `cancel` |
+| `setup_check` | game created; waiting until the physical board matches the start position | "Set up the board"; wrong squares from `board_problem` | `cancel`, `recheck` |
+| `human_turn` | waiting for the human's move | "Your move", hint button | `hint`, `resign`, `cancel`, `recheck` |
 | `engine_thinking` | Stockfish is computing | "Bot's turn — thinking…" with spinner | `resign`, `cancel` |
-| `engine_move_pending` | LEDs show the computer's move; waiting for the human to play it on the board | "Bot's turn — play the bot's move"; `engine_move` big and clear (SAN + from→to, rook for castling, removed pawn for en passant, new piece for promotion) | `resign`, `cancel` |
+| `engine_move_pending` | LEDs show the computer's move; waiting for the human to play it on the board | "Bot's turn — play the bot's move"; `engine_move` big and clear (SAN + from→to, rook for castling, removed pawn for en passant, new piece for promotion) | `resign`, `cancel`, `recheck` |
 | `promotion_choice` | human promoted a pawn; camera can't tell which piece | Q / R / B / N buttons | `promote`, `cancel` |
 | `game_over` | game ended | `result`, `termination`, move list | `start_game`, `cancel` |
 | `error` | camera or engine failed | `message`, `devices` | `retry`, `calibrate`, `cancel` |
 
 `set_classifier` is also allowed in every phase but `calibrating`, so the board reading can be switched in the middle of a game; the phase doesn't change.
 
-`board_problem` can also be set in `human_turn` and `engine_move_pending` (illegal move or the computer's move played wrong), once the board has stayed that way for 2.5 s: a capture or castling passes through positions that are no move yet. The phase stays the same; the UI shows a warning until it goes back to `null`.
+`board_problem` can also be set in `human_turn` and `engine_move_pending` (illegal move or the computer's move played wrong), once the board has stayed that way for 2.5 s: a capture or castling passes through positions that are no move yet. The phase stays the same; the UI shows a warning until it goes back to `null`. Its `text` says what to do on each wrong square to get to the expected board, naming the pieces by their color (`camera.white_pieces` / `black_pieces`): "That's not the computer's move. Fix the marked squares. Put the blue bishop on f1. Take the piece off d2." (up to 4 squares; the rest are listed). A board that matches no move is read once more by the camera by itself; if the board is right but still marked, the UI's **Check again** button sends `recheck`.
 
 The main instruction follows `phase`, not a UI timer or locally predicted move. Only show “Your turn” in `human_turn`. Keep the confirmed board position visible during `engine_move_pending`; highlight the requested move without moving the on-screen pieces ahead of camera confirmation. Setup, promotion, connection loss, errors, and game-over instructions take priority over ordinary turn text.
 
@@ -708,6 +708,7 @@ The main instruction follows `phase`, not a UI timer or locally predicted move. 
 | `cancel` | none | abandon the current game → `idle` |
 | `calibrate` | none | run camera calibration → `calibrating` → `idle` |
 | `retry` | none | in `error`: restart the failed device and continue |
+| `recheck` | none | while `board_problem` is shown (`setup_check`, `human_turn`, `engine_move_pending`): the player says the board is right; the camera reads it again (`Camera.reread()`), and it is checked again even if it reads the same |
 | `set_classifier` | `classifier`: `"opencv"`/`"ai"` | switch how the camera reads the squares (`Camera.set_classifier`, 2.4), also mid-game; a toast says it switched or why not (no `DEEPSEEK_API_KEY`); `state.classifier` follows |
 
 ```json
@@ -718,6 +719,7 @@ The main instruction follows `phase`, not a UI timer or locally predicted move. 
 { "type": "cancel" }
 { "type": "calibrate" }
 { "type": "retry" }
+{ "type": "recheck" }
 { "type": "set_classifier", "classifier": "ai" }
 ```
 

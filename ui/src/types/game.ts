@@ -74,6 +74,6 @@ export interface ControlInput { type: 'input'; position: number; select: boolean
 /** UI → backend commands (§5.5). Which phase allows which: §5.4. */
 export type Command =
   | { type: 'start_game'; human_color: Color | 'random'; elo: number; mode: 'play' | 'practice' }
-  | { type: 'hint' | 'resign' | 'cancel' | 'calibrate' | 'retry' }
+  | { type: 'hint' | 'resign' | 'cancel' | 'calibrate' | 'retry' | 'recheck' }
   | { type: 'promote'; piece: PieceChoice }
   | { type: 'set_classifier'; classifier: Classifier };

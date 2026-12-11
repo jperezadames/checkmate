@@ -549,3 +549,45 @@ def test_camera_lights_off_while_a_picture_is_taken():
     assert led.lit == {}
     lights.on()
     assert led.lit == {"e4": "engine_to"}
+
+
+def test_a_board_problem_says_what_goes_on_each_wrong_square():
+    game = Game(ScriptedEngine(["e7e5"]))
+    game.start_game()
+    game.play("e2e4")
+    game.step()
+    game.step()
+    game.play("e7e6")  # instead of e7e5
+    game.step()
+    game.now += 3
+    text = game.step()["board_problem"]["text"]
+    assert text.startswith("That's not the computer's move.")
+    assert "Put Black's pawn on e5." in text and "Take the piece off e6." in text
+
+
+def test_pieces_are_named_by_their_color_when_the_camera_has_them():
+    camera = RereadingCamera()
+    camera.pieces = ("blue", "red")
+    game = Game(camera=camera)
+    game.start_game()
+    occ = list(START_OCC)
+    occ[5] = "."  # f1 bishop gone
+    game.camera.occupancy = "".join(occ)
+    game.step()
+    game.now += 3
+    assert "Put the blue bishop on f1." in game.step()["board_problem"]["text"]
+
+
+def test_recheck_reads_the_board_again():
+    game = Game(camera=RereadingCamera())
+    game.start_game()
+    occ = list(START_OCC)
+    occ[12], occ[36] = ".", "W"
+    game.camera.occupancy = "".join(occ)
+    game.step()
+    game.now += 3
+    game.step()
+    assert game.camera.rereads == 1
+    game.step({"type": "recheck"})
+    assert game.camera.rereads == 2
+    assert not game.of_type("toast")
