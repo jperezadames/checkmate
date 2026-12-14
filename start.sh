@@ -33,6 +33,10 @@ fi
 if [ -z "${CHECKMATE_CONFIG:-}" ] && [ -f config.local.json ]; then
   export CHECKMATE_CONFIG=config.local.json
 fi
+# server.host from the config: "0.0.0.0" lets other devices on the network (a phone on the
+# same hotspot) open the game and /api/live at http://<the Pi's IP>:8000/.
+HOST="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["server"].get("host", "127.0.0.1"))' \
+        "${CHECKMATE_CONFIG:-config.json}" 2>/dev/null || echo 127.0.0.1)"
 [ -f ui/dist/index.html ] || echo "Note: ui/dist is missing, so the game screen won't load (build it: cd ui && npm run build)."
 
 if curl -s -o /dev/null "${URL}api/health"; then
@@ -41,7 +45,7 @@ if curl -s -o /dev/null "${URL}api/health"; then
 fi
 
 echo "Starting the server (config: ${CHECKMATE_CONFIG:-config.json}${CHECKMATE_FAKE:+, fake: $CHECKMATE_FAKE}) ..."
-.venv/bin/uvicorn checkmate.server:app --host 127.0.0.1 --port "$PORT" &
+.venv/bin/uvicorn checkmate.server:app --host "$HOST" --port "$PORT" &
 SERVER=$!
 KIOSK=""
 stop() {
@@ -62,6 +66,11 @@ for _ in $(seq 1 60); do
   sleep 0.5
 done
 echo "Server ready: ${URL}  (camera view: ${URL}api/live)"
+if [ "$HOST" = 0.0.0.0 ]; then
+  for ip in $(hostname -I 2>/dev/null || ipconfig getifaddr en0 2>/dev/null); do
+    case "$ip" in *:*) ;; *) echo "  from another device on this network: http://${ip}:${PORT}/  and  http://${ip}:${PORT}/api/live" ;; esac
+  done
+fi
 
 if [ "$KIOSK_WANTED" = 1 ]; then
   if [ "$(uname)" = Darwin ]; then

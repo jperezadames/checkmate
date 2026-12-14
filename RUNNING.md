@@ -15,6 +15,8 @@ From the repository root:
 
 It uses `config.local.json` when there is one, and `CHECKMATE_FAKE` works as below (`CHECKMATE_FAKE=all ./start.sh --kiosk` on a laptop). Ctrl+C stops the server and closes the kiosk.
 
+With `"server": {"host": "0.0.0.0"}` in the config, other devices on the same network (a phone on the Pi's hotspot) can open the game and the camera view at `http://<the Pi's IP>:8000/` and `/api/live`, no SSH needed; `start.sh` prints those addresses. Anyone on that network can, so use it on your own hotspot.
+
 ## What runs
 
 One process, started from the repository root (`start.sh` runs this):
