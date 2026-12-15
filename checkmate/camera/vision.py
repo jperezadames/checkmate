@@ -179,8 +179,10 @@ def _orientation_ok(feats, pieces=DEFAULT_PIECES):
     other_way = np.linalg.norm(near_ab - want_b) + np.linalg.norm(far_ab - want_w)
     if other_way - this_way < MIN_COLOR_MARGIN:
         return False
-    for side_ab, want, name in ((near_ab, want_w, white), (far_ab, want_b, black)):
-        if name not in NEUTRAL and np.dot(side_ab, want / np.linalg.norm(want)) < MIN_COLOR_LEAN:
+    # Each colored side must lean toward its color compared with the other side: a washed-out
+    # picture (a bright room) makes light-blue pieces almost gray, but still bluer than the red.
+    for side_ab, other_ab, want, name in ((near_ab, far_ab, want_w, white), (far_ab, near_ab, want_b, black)):
+        if name not in NEUTRAL and np.dot(side_ab - other_ab, want / np.linalg.norm(want)) < MIN_COLOR_LEAN:
             return False
     return True
 
